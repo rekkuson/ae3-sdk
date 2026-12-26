@@ -173,6 +173,18 @@ for (const container of await locateNestedContainers(disc.vfi)) {
 
 See `../docs/formats/CONTAINERS.md` for the formats.
 
+## Palette swaps and fonts
+
+A PCK can hold spare palettes for its textures. `readPaletteSwaps` pairs each with the
+texture that it names, and `recolorTim2` decodes the result:
+
+```ts
+for (const swap of await readPaletteSwaps(disc.vfi, entry))
+  if (swap.base) recolorTim2(swap.base, swap.palette);
+```
+
+`inspectFont` and `decodeFontPage` read the glyph pages of an `.apefnt` file.
+
 ## Shop gallery
 
 The shop's gallery pictures are in their own packfile, outside the TIM2 scan.

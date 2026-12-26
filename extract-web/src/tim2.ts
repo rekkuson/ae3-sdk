@@ -135,17 +135,64 @@ function decodePalette(data: Uint8Array, picture: ParsedPicture,
     return palette;
 }
 
+/** Header of a CLT2 palette: a TIM2 picture header with no image. */
+function parsedPalette(data: Uint8Array, path: string): ParsedPicture {
+    if (data.length < 0x10 || data[0] !== 0x43 || data[1] !== 0x4c
+        || data[2] !== 0x54 || data[3] !== 0x32)
+        fail(path, 0, "not a CLT2 palette");
+    const offset = data[5] === 0 ? 0x10 : 0x80;
+    requireRange(data, offset, 0x30, path, "CLT2 header");
+    const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+    return {
+        index: 0,
+        width: 0,
+        height: 0,
+        clutSize: view.getUint32(offset + 4, true),
+        imageSize: view.getUint32(offset + 8, true),
+        body: offset + view.getUint16(offset + 12, true),
+        colorCount: view.getUint16(offset + 14, true),
+        mipmapCount: data[offset + 17]!,
+        clutType: data[offset + 18]!,
+        imageType: data[offset + 19]!,
+    };
+}
+
+/** Color count and format of a CLT2 palette. */
+export function inspectClt2(data: Uint8Array, path = "CLT2"):
+        Pick<Tim2PictureInfo, "colorCount" | "clutType"> {
+    const { colorCount, clutType } = parsedPalette(data, path);
+    return { colorCount, clutType };
+}
+
+/** Decode the first picture of a TIM2 with the colors of a CLT2 palette. */
+export function recolorTim2(data: Uint8Array, palette: Uint8Array,
+                            path = "TIM2"): Tim2Image {
+    const picture = parsedPictures(data, path)[0]!;
+    if (picture.imageType !== IDTEX4 && picture.imageType !== IDTEX8)
+        fail(path, picture.body, "TIM2 picture has no palette to replace");
+    const source = parsedPalette(palette, path);
+    return decodePicture(data, picture, path,
+                         { colors: decodePalette(palette, source, path), info: source });
+}
+
 /** Decode one TIM2 picture to top-down RGBA pixels. */
 export function decodeTim2(data: Uint8Array, pictureIndex = 0,
                            path = "TIM2"): Tim2Image {
     const picture = parsedPictures(data, path)[pictureIndex];
     if (!picture) fail(path, 0, `TIM2 picture ${pictureIndex} does not exist`);
+    return decodePicture(data, picture, path);
+}
+
+function decodePicture(data: Uint8Array, picture: ParsedPicture, path: string,
+                       replacement?: { colors: Uint8ClampedArray; info: ParsedPicture }):
+        Tim2Image {
     const pixels = picture.width * picture.height;
     const rgba = new Uint8ClampedArray(pixels * 4);
     if (picture.imageType === IDTEX4 || picture.imageType === IDTEX8) {
-        if (!picture.clutSize || !picture.colorCount)
+        if (!replacement && (!picture.clutSize || !picture.colorCount))
             fail(path, picture.body, "indexed TIM2 picture has no palette");
-        const palette = decodePalette(data, picture, path);
+        const palette = replacement?.colors ?? decodePalette(data, picture, path);
+        const { colorCount } = replacement?.info ?? picture;
         const indexBytes = picture.imageType === IDTEX8 ? pixels : Math.ceil(pixels / 2);
         if (indexBytes > picture.imageSize)
             fail(path, picture.body, "TIM2 indices exceed declared image size");
@@ -155,9 +202,9 @@ export function decodeTim2(data: Uint8Array, pictureIndex = 0,
                 + (picture.imageType === IDTEX8 ? pixel : pixel >> 1)]!;
             const index = picture.imageType === IDTEX8
                 ? packed : pixel & 1 ? packed >> 4 : packed & 0x0f;
-            if (index >= picture.colorCount)
+            if (index >= colorCount)
                 fail(path, picture.body,
-                     `TIM2 palette index ${index} exceeds ${picture.colorCount}`);
+                     `TIM2 palette index ${index} exceeds ${colorCount}`);
             rgba.set(palette.subarray(index * 4, index * 4 + 4), pixel * 4);
         }
     } else if (picture.imageType === RGBA32 || picture.imageType === RGB24
@@ -184,5 +231,6 @@ export function decodeTim2(data: Uint8Array, pictureIndex = 0,
         fail(path, picture.body, `unsupported TIM2 image type ${picture.imageType}`);
     }
     const { body: _body, imageSize: _imageSize, clutSize: _clutSize, ...info } = picture;
-    return { ...info, rgba };
+    const { colorCount, clutType } = replacement?.info ?? picture;
+    return { ...info, colorCount, clutType, rgba };
 }

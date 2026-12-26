@@ -17,7 +17,7 @@ export { Vfi, type VfiEntry, VFI_MAGIC, VFI_SECTOR } from "./vfi.ts";
 export { inflateSz } from "./sz.ts";
 export { unpackPck, memberBytes, typeOf, attrsOf, safeMember, pckFileNames,
          type PckMember } from "./pck.ts";
-export { inspectTim2, decodeTim2,
+export { inspectTim2, decodeTim2, inspectClt2, recolorTim2,
          type Tim2PictureInfo, type Tim2Image } from "./tim2.ts";
 export { inspectIpc, ipcToIpum, IPC_HEADER_SIZE, type IpcInfo } from "./ipc.ts";
 export {
@@ -31,6 +31,8 @@ export { parseTextTable, TEXT_TABLE_MAGIC } from "./text-table.ts";
 export { locateShopGalleries, readShopGallery, gallerySlots,
          type GalleryCategory, type GallerySlot,
          type GalleryPicture } from "./gallery.ts";
+export { readPaletteSwaps, type PaletteSwap } from "./palettes.ts";
+export { inspectFont, decodeFontPage, type FontInfo } from "./font.ts";
 export { locateImageContainers, scanImageTextures, readImageTexture,
          type ImageTexture, type ImageScanIssue, type ImageScanResult,
          type ImageScanSkippedMember,
