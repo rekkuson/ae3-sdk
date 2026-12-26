@@ -134,7 +134,7 @@ function classifyMembers(pck: Uint8Array, members: PckMember[],
 /** VFI payloads that can contain source TIM2 textures. */
 export function locateImageContainers(vfi: Vfi): VfiEntry[] {
     return vfi.entries.filter(entry =>
-        /\.tm2$/i.test(entry.path) || /\.pck(?:\.sz)?$/i.test(entry.path));
+        /\.(?:tm2|pck)(?:\.sz)?$/i.test(entry.path));
 }
 
 interface ScannedImageContainer {
@@ -179,8 +179,11 @@ function imageIssue(entry: VfiEntry, error: ImageFormatError): ImageScanIssue {
 
 async function scanImageContainer(entry: VfiEntry,
                                   stored: Uint8Array): Promise<ScannedImageContainer> {
-    if (/\.tm2$/i.test(entry.path)) {
-        const fileName = entry.path.slice(entry.path.lastIndexOf("/") + 1);
+    if (/\.tm2(?:\.sz)?$/i.test(entry.path)) {
+        const fileName = entry.path.slice(entry.path.lastIndexOf("/") + 1)
+            .replace(/\.sz$/i, "");
+        const bytes = /\.sz$/i.test(entry.path)
+            ? await inflateSz(stored, entry.path) : stored;
         return {
             entry,
             stored,
@@ -188,10 +191,10 @@ async function scanImageContainer(entry: VfiEntry,
                 texture: {
                     id: textureId(entry, null), sourcePath: entry.path,
                     memberIndex: null, memberName: null, fileName, attrs: "tm2",
-                    byteLength: stored.length, role: "other", roleEvidence: "direct",
-                    pictures: inspectTim2(stored, entry.path),
+                    byteLength: bytes.length, role: "other", roleEvidence: "direct",
+                    pictures: inspectTim2(bytes, entry.path),
                 },
-                bytes: stored,
+                bytes,
             }],
             uiReferences: new Set(),
             modelReferences: new Set(),
@@ -330,16 +333,16 @@ export async function readImageTexture(vfi: Vfi,
         && candidate.path === texture.sourcePath);
     if (!entry) throw new Error(`${texture.sourcePath}: image container is missing`);
     const stored = await vfi.read(entry);
+    const payload = /\.sz$/i.test(entry.path) ? await inflateSz(stored, entry.path) : stored;
     if (texture.memberIndex === null) {
-        inspectTim2(stored, texture.sourcePath);
-        return stored;
+        inspectTim2(payload, texture.sourcePath);
+        return payload;
     }
-    const pck = /\.sz$/i.test(entry.path) ? await inflateSz(stored, entry.path) : stored;
-    const members = unpackPck(pck, entry.path);
+    const members = unpackPck(payload, entry.path);
     const member = members?.[texture.memberIndex];
     if (!member || member.name !== texture.memberName)
         throw new Error(`${texture.sourcePath}: image member ${texture.memberIndex} changed`);
-    const bytes = memberBytes(pck, member);
+    const bytes = memberBytes(payload, member);
     inspectTim2(bytes, `${texture.sourcePath}#${texture.memberIndex}`);
     return bytes;
 }
