@@ -157,6 +157,10 @@ value is constant across a run and changes exactly where the member kind changes
 | | | | `uis` | 508 | | `rsv`/`occ`/`ops`/`ipc`/`sys`/`ico` | 101 |
 | | | | `anx` | 398 | | | |
 
+A `cl2` member is a TIM2 picture header with a palette and no image, under the magic
+`CLT2`. It recolours the texture named by `pictname`. All 1863 fit their texture; 40 are in
+a package without it, and each of those is a copy of one in a package that has it.
+
 Attribute tokens: `prio` (4890), `start`/`end` (4890), `geom`/`parent` (1965), `pictname`
 (1863), `auto_animation` (243), `fog` (140), and `anim_tex_{node,mat,layer,mod_u,mod_v}_{0,1,2}`.
 Bare words: `static` (2171), `bg` (190), `lighting` (26), `semitrans` (1).

@@ -48,7 +48,7 @@ and textures. Member kinds:
 | `pts` | `I3D_BIN` model of one body part; written as `.i3d` |
 | `tm2` | texture |
 | `anm` | `I3D_I3M` animation (`_book`, `_fortune`); written as `.i3m` |
-| `ipc` | 256x256 background picture |
+| `ipc` | 512x448 background picture (§4) |
 | `xml` | viewer options |
 
 ## 2. Cutscenes (`.rdi`)
@@ -85,3 +85,30 @@ Sizes are decimal text.
 
 In `.eff`, `size` does not count the NUL after the XML. Two `.eft` files are
 empty.
+
+## 4. IPC stills (`.ipc`)
+
+One IPU (MPEG-2 intra) frame behind a 16-byte header:
+
+```
++0x00  "ipc\0"
++0x04  u16 version, u16 format, u16 width, u16 height
++0x0c  u16 control        low byte = IPU flags
++0x0e  u16 payload size in 16-byte units
++0x10  frame data, closed by 00 00 01 b0, zero-padded
+```
+
+Macroblocks are stored in columns: top to bottom, then left to right. IPU
+decoders such as ffmpeg's write them in rows without reporting an error, so the
+16x16 blocks have to be moved afterwards.
+
+## 5. Fonts (`.apefnt`)
+
+```
++0x00  char[32] name, char[16] character set
++0x40  u32 page width, u32 page height, u32 page count
++0x80  page count x { u32 offset, u32 size }
+```
+
+Offsets are relative to the end of the table. Each page is an `.sz` stream of
+1-bit pixels, lowest bit first, where 0 is ink. Glyph metrics are not decoded.

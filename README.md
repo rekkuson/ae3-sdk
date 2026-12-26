@@ -109,6 +109,7 @@ The current command set covers:
 | DATA.BIN and design tables | `vfiparse`, `extract`, `databin-scan`, `exdb`, `songvol` |
 | Models, animation, collision, and textures | `i3d`, `i3c`, `i3dmesh`, `gltf`, `i3manim`, `render`, `tm2` |
 | Shop gallery pictures and titles | `gallery` |
+| Stills, fonts, and text tables | `ipc`, `font`, `text` |
 | Audio | `exst`, `se` |
 | Movies and subtitles | `strextract`, `sbt2srt`, `fmv2mp4` |
 

@@ -31,8 +31,13 @@ ALPHA IS 0..128, NOT 0..255. Proven on the corpus, not assumed: across all 45072
 CLUT entries in the 256 files, ZERO bytes exceed 0x80 and 38978 (86%) are exactly 0x80.
 A 0..255 convention would be dominated by 0xff. So alpha is rescaled *255/128 here;
 skipping that makes every texture half-transparent.
+
+.cl2 (CLT2) IS A PALETTE ON ITS OWN: a TIM2 picture header with no image. It recolours the
+texture that the container's PCK.tsv names in `pictname=`, so it can only be converted from
+inside an `ae3 extract` directory. The result is written as NAME.cl2.png.
 """
 import argparse
+import csv
 import os
 import struct
 import sys
@@ -42,6 +47,7 @@ from PIL import Image
 from .i3d import dest_paths
 
 MAGIC = b"TIM2"
+CLT2_MAGIC = b"CLT2"
 BPP = {1: 16, 2: 24, 3: 32, 4: 4, 5: 8}
 IDTEX4, IDTEX8, RGBA16, RGB24, RGBA32 = 4, 5, 1, 2, 3
 
@@ -148,6 +154,42 @@ def read(blob: bytes, path: str = "?", swizzle: bool = True) -> list:
     return pics
 
 
+def recolour(pic: Picture, blob: bytes, path: str = "?") -> Picture:
+    """Apply a CLT2 palette to an indexed picture, in place."""
+    if blob[:4] != CLT2_MAGIC:
+        raise ValueError(f"{path}: not a CLT2 (magic {blob[:4]!r})")
+    if pic.itype not in (IDTEX4, IDTEX8):
+        raise ValueError(f"{path}: base texture has no palette")
+    off = 0x10 if blob[5] == 0 else 0x80       # same header alignment as TIM2
+    (_tot, _clut_sz, img_sz, hdr_sz, ncol, _pfmt, _nmip,
+     ctype) = struct.unpack_from("<3I2H3B", blob, off)
+    if max(pic.idx) >= ncol:
+        raise ValueError(f"{path}: base index {max(pic.idx)} >= ncol {ncol}")
+    pic.pal = _clut(blob, off + hdr_sz + img_sz, ncol, ctype, True)
+    pic.rgba = [pic.pal[i] for i in pic.idx]
+    return pic
+
+
+def _palette_base(src: str) -> str:
+    """The .tm2 that a .cl2 recolours, from the PCK.tsv beside it."""
+    d, fname = os.path.split(src)
+    with open(os.path.join(d, "PCK.tsv"), newline="") as f:
+        rows = list(csv.DictReader(f, delimiter="\t", quoting=csv.QUOTE_NONE))
+    attrs = next((r["attrs"] for r in rows if r["file"] == fname), "")
+    name = next((a[9:] for a in attrs.split() if a.startswith("pictname=")), None)
+    for r in rows:
+        if r["type"] == "tm2" and r["name"] == name:
+            return os.path.join(d, r["file"])
+    raise ValueError(f"base texture {name} is not in the same package")
+
+
+def read_palette_swap(src: str) -> list:
+    with open(_palette_base(src), "rb") as f:
+        pics = read(f.read(), src)
+    with open(src, "rb") as f:
+        return [recolour(pics[0], f.read(), src)]
+
+
 def to_image(pic: Picture) -> Image.Image:
     img = Image.new("RGBA", (pic.w, pic.h))
     img.putdata(pic.rgba)
@@ -155,7 +197,7 @@ def to_image(pic: Picture) -> Image.Image:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Convert .tm2 (TIM2) textures to PNG")
+    ap = argparse.ArgumentParser(description="Convert .tm2 (TIM2) textures and .cl2 palette swaps to PNG")
     ap.add_argument("files", nargs="+")
     ap.add_argument("-o", "--out", default="extracted/png")
     ap.add_argument("--no-swizzle", action="store_true",
@@ -167,7 +209,11 @@ def main() -> int:
     ok = fail = 0
     for src, dst in zip(args.files, dests):
         try:
-            pics = read(open(src, "rb").read(), src, swizzle=not args.no_swizzle)
+            if src.endswith(".cl2"):
+                dst = dst[:-4] + ".cl2.png"
+                pics = read_palette_swap(src)
+            else:
+                pics = read(open(src, "rb").read(), src, swizzle=not args.no_swizzle)
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             for i, pic in enumerate(pics):
                 # Multi-picture files get a suffix; the common 1-picture case does not.

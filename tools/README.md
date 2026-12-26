@@ -21,7 +21,10 @@ ae3 --help
 | `ae3 i3manim FILES` | animation tracks + bone name tables |
 | `ae3 i3c FILES --out DIR` | collision → OBJ + BVH stats |
 | `ae3 render MODEL.i3d OUT.png` | software turntable render |
-| `ae3 tm2 FILES -o DIR` | TIM2 textures → PNG |
+| `ae3 tm2 FILES -o DIR` | TIM2 textures and `.cl2` palette swaps → PNG |
+| `ae3 ipc FILES -o DIR` | IPC still pictures → PNG (ffmpeg) |
+| `ae3 font FILES -o DIR` | bitmap font pages → PNG |
+| `ae3 text --data DATA.BIN --out DIR` | every text table → TSV |
 | `ae3 gallery --data DATA.BIN --out DIR` | shop gallery pictures → PNG + titles |
 | `ae3 strextract --data DATA.BIN` | demux FMVs (`.m2v` + `.wav`) |
 | `ae3 sbt2srt --data DATA.BIN` | FMV subtitles → `.srt` |

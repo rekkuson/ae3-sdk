@@ -20,7 +20,7 @@ import struct
 import sys
 import zlib
 
-from . import packfile
+from . import packfile, text
 from .vfiparse import SECTOR, Vfi
 
 ARCHIVE = "etc/shop/itemdata.bin"
@@ -28,32 +28,6 @@ ITEM_SIZE = 0x30
 HINT_PAGES = 4      # slots reserved per hint, whether or not it uses them all
 CATEGORIES = {"PLOTZKB": "enemy", "PLOTSET": "setup", "PLOTDUT": "doubt",
               "PLOTSRT": "secret", "HINTHINT": "hint"}
-TEXT_MAGIC = 0x72312487
-
-
-def _cstr(b, off, size=None):
-    end = b.index(b"\0", off) if size is None else off + size
-    return b[off:end].split(b"\0", 1)[0].decode("utf-8")
-
-
-def parse_text(b):
-    """Text table -> {name: plain text}. Non-text segments (styling) are dropped."""
-    magic, count = struct.unpack_from("<2I", b, 0)
-    if magic != TEXT_MAGIC:
-        raise ValueError(f"bad text table magic 0x{magic:08x}")
-    names, index, segments, text = struct.unpack_from("<I4xI4xI4xI", b, 8)
-    out = {}
-    for i in range(count):
-        rec = names + i * 0x28
-        run, = struct.unpack_from("<I", b, rec + 0x24)
-        n, first = struct.unpack_from("<2I", b, index + run)
-        value = ""
-        for j in range(n):
-            kind, arg = struct.unpack_from("<2I", b, segments + first + j * 8)
-            if kind == 1:
-                value += _cstr(b, text + arg)
-        out[_cstr(b, rec, 0x20)] = value
-    return out
 
 
 def assign_slots(items, slot_count):
@@ -66,7 +40,7 @@ def assign_slots(items, slot_count):
                                   .decode("ascii", "replace"))
         if category is None:
             continue
-        item = _cstr(items, off, 0x10)
+        item = items[off:off + 0x10].split(b"\0", 1)[0].decode("ascii")
         reserved = pages = 1
         if category == "hint":
             reserved = HINT_PAGES
@@ -80,10 +54,10 @@ def assign_slots(items, slot_count):
     return out
 
 
-def read_gallery(archive, items, text):
-    """Return one dict per gallery picture. `items` and `text` are inflated."""
+def read_gallery(archive, items, itemtext):
+    """Return one dict per gallery picture. `items` and `itemtext` are inflated."""
     slots = packfile.read(archive, ARCHIVE)
-    strings = parse_text(text)
+    strings = dict(text.parse(itemtext))
     out = []
     for slot, item, category, page in assign_slots(items, len(slots)):
         if len(slots[slot]) != 1 or slots[slot][0][0] != "tm2":

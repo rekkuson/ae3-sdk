@@ -52,7 +52,9 @@ the page count equals the number of pages that have text.
 
 ## 3. Text table
 
-`itemtext.bin` uses the same container as the FMV subtitle `.bin` files
+All 293 text tables on the disc use this container: menus, monkey names and
+notes, fortunes, credits and more. `itemtext.bin` is one, and so are the FMV
+subtitle `.bin` files
 (FMV.md), which are the case where every string has exactly three segments.
 
 ```
@@ -75,5 +77,6 @@ hint pages 2 to 4 are under `<key>_text_1` to `<key>_text_3`.
 
 ## Tools
 
+- `ae3 text --data DATA.BIN --out DIR` writes every text table as TSV.
 - `ae3 gallery --data DATA.BIN --out DIR` writes PNGs and a `GALLERY.tsv` index.
 - `@ae3/extract` exports `locateShopGalleries` and `readShopGallery`.
