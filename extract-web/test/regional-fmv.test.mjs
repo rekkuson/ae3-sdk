@@ -110,6 +110,7 @@ test("fmv: PAL five-lane prefix, asset inspection, and demux", async () => {
 
     assert.deepEqual(inspected, {
         header: expectedHeader,
+        audioTracks: 5,
         videoInfo: palInfo,
     });
 

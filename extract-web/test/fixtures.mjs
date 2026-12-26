@@ -183,14 +183,16 @@ function syntheticMpeg(width, height, progressive, topFieldFirst, frameRateCode 
         [1, 4], [0x48, 8], [progressive ? 1 : 0, 1], [1, 2],
         [0, 2], [0, 2],
     ]));
+    const picture = startCode(0x00, bitBytes([[0, 10], [1, 3], [0, 3]]));
     if (progressive)
-        return new Builder().bytes(sequence).bytes(extension)
+        return new Builder().bytes(sequence).bytes(extension).bytes(picture)
             .bytes(startCode(0xb7, new Uint8Array())).build();
     const pictureCoding = startCode(0xb5, bitBytes([
         [8, 4], [0xffff, 16], [0, 2], [3, 2], [topFieldFirst ? 1 : 0, 1],
         [0, 7], [0, 1],
     ]));
-    return new Builder().bytes(sequence).bytes(extension).bytes(pictureCoding)
+    return new Builder().bytes(sequence).bytes(extension).bytes(picture)
+        .bytes(pictureCoding)
         .bytes(startCode(0xb7, new Uint8Array())).build();
 }
 

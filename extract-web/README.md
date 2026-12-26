@@ -130,9 +130,10 @@ const movie = movies[0];
 const metadata = await inspectFmvAsset(disc.vfi, movie.movie);
 const { header, video, wav, videoInfo } =
     demuxFmv(await disc.vfi.read(movie.movie), movie.movie.path);
-const cues = movie.subtitleBin && movie.subtitleSbt
-    ? parseFmvSubtitles(await disc.vfi.read(movie.subtitleBin),
-        await disc.vfi.read(movie.subtitleSbt), movie.name)
+const [subtitles] = movie.subtitles;    // one per language on localized discs
+const cues = subtitles
+    ? parseFmvSubtitles(await disc.vfi.read(subtitles.bin),
+        await disc.vfi.read(subtitles.sbt), movie.name)
     : [];
 const seekIndex = indexMpeg2SeekPoints(video);
 const captions = subtitlesToVtt(cues);

@@ -355,10 +355,15 @@ test("fmv: region-tolerant discovery, subtitle pairing, blank sentinel", async (
         { path: "debug/us/movie/blank.sbt", data: sbt },
     ])));
     const assets = locateFmvAssets(vfi);
-    assert.deepEqual(assets.map(asset => asset.name), ["new_play01", "new_scene01"]);
-    assert.equal(assets[0].subtitleBin, null);
-    assert.equal(assets[1].subtitleBin?.name, "scene01.bin");
-    assert.equal(assets[1].subtitleSbt?.name, "scene01.sbt");
+    assert.deepEqual(assets.map(asset => asset.name), [
+        "debug/jp/movie/new_scene01",
+        "debug/us/movie/new_play01",
+        "debug/us/movie/new_scene01",
+    ]);
+    assert.deepEqual(assets[0].subtitles, []);
+    assert.deepEqual(assets[1].subtitles, []);
+    assert.equal(assets[2].subtitles[0]?.bin.name, "scene01.bin");
+    assert.equal(assets[2].subtitles[0]?.sbt.name, "scene01.sbt");
     assert.ok(!assets.some(asset => asset.name.includes("blank")));
     assert.deepEqual((await inspectFmvAsset(vfi, assets[0].movie)).videoInfo, {
         width: 512,
@@ -380,9 +385,9 @@ test("fmv: incomplete subtitle pairs are scoped discovery issues", async () => {
     ])));
 
     const discoveries = locateFmvAssets(vfi);
-    const playable = discoveries.find(asset => asset.name === "new_play01");
-    const incomplete = discoveries.find(asset => asset.name === "new_scene01");
-    assert.equal(playable?.subtitleBin, null);
+    const playable = discoveries.find(asset => asset.name === "debug/us/movie/new_play01");
+    const incomplete = discoveries.find(asset => asset.name === "debug/us/movie/new_scene01");
+    assert.deepEqual(playable?.subtitles, []);
     assert.ok(incomplete?.formatError instanceof FmvFormatError);
     assert.match(incomplete.formatError.message, /incomplete subtitle pair/);
 });
@@ -395,6 +400,7 @@ test("fmv: progressive demux, odd fields, audio alignment and predictor history"
     assert.equal(header.audioBytes, 64);
     assert.deepEqual(inspectFmvPrefix(fixture.bytes, "fixture"), {
         header,
+        audioTracks: 1,
         videoInfo: {
             width: 512,
             height: 320,

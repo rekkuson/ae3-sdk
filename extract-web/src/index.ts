@@ -2,8 +2,8 @@
  *
  * Chain: ISO file -> ISO9660 -> DATA.BIN -> VFI -> (.sz deflate, .pck,
  * packfile) -> assets / FMV demux -> OPFS cache. Everything runs on the user's
- * machine against their own disc image; this package ships no game data and
- * uploads nothing.
+ * machine against their own disc image; this package ships no game data and uploads
+ * nothing.
  *
  * Entry point for apps: openDisc(new BlobSource(file)).
  * Format specs: ../docs/formats/{DATA_BIN,CONTAINERS,EXTRACTION,FMV}.md.
@@ -33,24 +33,46 @@ export { locateShopGalleries, readShopGallery, gallerySlots,
          type GalleryPicture } from "./gallery.ts";
 export { locateImageContainers, scanImageTextures, readImageTexture,
          type ImageTexture, type ImageScanIssue, type ImageScanResult,
+         type ImageScanSkippedMember,
          type ImageScanOptions, type ImageRole, type ImageRoleEvidence } from "./images.ts";
 export { ImageFormatError, type ImageFormat } from "./image-format.ts";
 export {
     locateModelContainers, scanModelAssets, readModelAsset, readModelPackage,
     inspectI3dModel, decodeI3dModel, decodeI3dAnimation, decodeI3dCollision,
     type ModelAssetKind, type ModelAsset, type ModelScanOptions,
-    type ModelInspection, type DecodedBone, type DecodedMesh, type DecodedModel,
+    type ModelInspection, type DecodedBone, type DecodedMaterialState,
+    type DecodedMesh, type DecodedModel,
     type DecodedAnimationTrack, type DecodedAnimation, type DecodedCollision,
 } from "./models.ts";
+export {
+    i3dAlphaRegister, i3dTestRegister, i3dFactorScale, evaluateFogState,
+    evaluateFogFactor, evaluateDirectionalLights, evaluateMode2DirectionalLights,
+    evaluatePointLights, evaluateMode2PointLights, evaluateSpotLights,
+    evaluateMode2SpotLights, evaluateRadialLights, evaluateHemisphereLights,
+    evaluateFinalColor, type FogSource, type EvaluatedFogState,
+    type DirectionalLightVector, type PointLightVector, type SpotLightVector,
+    type RadialLightVector, type HemisphereLightVector, type Vec4,
+} from "./i3drender.ts";
 export { parseExdb, bgmDescRecords, bgmSongTable, natcmp,
          type Exdb, type ExdbField, type BgmDescRecord, type BgmSong } from "./exdb.ts";
 export { openDisc, locateBgmAssets, loadBgmDesc, readPckMember, sniff,
          type Ae3Disc, type BgmAssetSet } from "./manifest.ts";
 export { locateFmvAssets, parseFmvHeader, parseMpeg2VideoInfo,
-         indexMpeg2SeekPoints, inspectFmvPrefix, inspectFmvAsset, demuxFmv,
+         indexMpeg2SeekPoints, inspectFmvPrefix, inspectFmvAsset, inspectFmv, demuxFmv,
          locateCutscenes, demuxCutscene,
          parseFmvSubtitles, subtitlesToSrt, subtitlesToVtt,
-         type FmvAsset, type FmvHeader, type FmvVideoInfo, type FmvGroup,
-         type FmvDemux, type CutsceneAsset, type CutsceneDemux, type Mpeg2SeekPoint, type Mpeg2SeekIndex,
+         fmvLanguage, FMV_PAL_AUDIO_LANGUAGES,
+         type FmvAsset, type FmvSubtitleAsset, type FmvHeader, type FmvVideoInfo, type FmvGroup,
+         type FmvDemux, type CutsceneAsset, type CutsceneDemux,
+         type Mpeg2SeekPoint, type Mpeg2SeekIndex,
          type SubtitleCue } from "./fmv.ts";
+export {
+    DISC_SUPPORT_REPORT_SCHEMA, isDiscSupportReport,
+    inspectDiscSupport, inspectVfiSupport, formatDiscSupportMarkdown,
+    type DiscSupportStatus, type DiscSupportFamily, type DiscSupportProgress,
+    type DiscSupportOptions, type DiscSupportIdentity, type DiscSupportIssue,
+    type SkippedDeclaredImage, type ImageSupportReport,
+    type EffectSupportReport, type InspectedFmv, type FmvSupportReport,
+    type DiscSupportReport,
+} from "./report.ts";
 export { OpfsCache } from "./opfs.ts";
