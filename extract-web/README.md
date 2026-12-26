@@ -152,6 +152,26 @@ Lower-level pieces (`Iso9660`, `Vfi`, `inflateSz`, `unpackPck`, `inspectTim2`,
 is a direct port of its Python oracle in `tools/ae3tools/`, and
 `docs/formats/` is the spec for both.
 
+Cutscene streams have audio and subtitles but no video. `locateCutscenes` finds
+them and `demuxCutscene` returns the decoded WAV.
+
+## Nested containers
+
+Assets in packfiles, monkey books, cutscenes and effect files are not part of the
+image and model scans. `readNestedAssets` returns their original bytes, which the
+other decoders accept. It reads slotted containers one slot at a time:
+
+```ts
+for (const container of await locateNestedContainers(disc.vfi)) {
+  for await (const asset of readNestedAssets(disc.vfi, container)) {
+    // asset.type: "tm2", "i3d", "i3m", "ipc", "xml", "luc", ...
+    if (asset.type === "tm2") decodeTim2(asset.bytes);
+  }
+}
+```
+
+See `../docs/formats/CONTAINERS.md` for the formats.
+
 ## Shop gallery
 
 The shop's gallery pictures are in their own packfile, outside the TIM2 scan.

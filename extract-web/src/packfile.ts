@@ -1,8 +1,13 @@
-import { ascii, u32 } from "./bytes.ts";
+import { ascii, cstr, u32 } from "./bytes.ts";
 import { inflateSz } from "./sz.ts";
 
 export const PACKFILE_HEADER_SIZE = 0x40;
 export const PACKFILE_MEMBER_HEADER_SIZE = 0x30;
+
+/* A monkeybook is a packfile whose member headers are 16-byte aligned. */
+const MEMBER_ALIGNMENT: Readonly<Record<string, number>> = {
+    packfile: 1, monkeybook: 16,
+};
 
 export interface PackfileMember {
     slotIndex: number;
@@ -96,7 +101,8 @@ async function decodeSlot(stored: Uint8Array, slotSize: number,
     };
 }
 
-function parseSlot(data: Uint8Array, slotIndex: number, path: string):
+function parseSlot(data: Uint8Array, slotIndex: number, alignment: number,
+                   path: string):
         Omit<PackfileSlot, "index" | "sourceOffset" | "storedSize"
             | "compressedSize" | "storagePaddingZero" | "data"> {
     const members: PackfileMember[] = [];
@@ -123,7 +129,7 @@ function parseSlot(data: Uint8Array, slotIndex: number, path: string):
             size,
             reservedZero: allZero(data, offset + 8, offset + 0x10),
         });
-        offset = payloadOffset + size;
+        offset = Math.ceil((payloadOffset + size) / alignment) * alignment;
     }
 
     const markerOffset = offset;
@@ -139,14 +145,15 @@ function parseSlot(data: Uint8Array, slotIndex: number, path: string):
 }
 
 /**
- * Parse an AE3 `packfile`. A nonzero header field at 0x18 selects fixed-size
+ * Parse an AE3 `packfile` or `monkeybook`. A nonzero header field at 0x18 selects fixed-size
  * compressed slots: each slot is an SZ stream whose exact byte length is stored
  * in its final 16-byte footer. A zero field stores member streams directly.
  */
 export async function parsePackfile(data: Uint8Array,
                                     path = "packfile"): Promise<Packfile> {
-    if (data.length < PACKFILE_HEADER_SIZE
-        || ascii(data.subarray(0, 8)) !== "packfile")
+    const magic = cstr(data.subarray(0, 0x10));
+    const alignment = MEMBER_ALIGNMENT[magic];
+    if (data.length < PACKFILE_HEADER_SIZE || alignment === undefined)
         throw new Error(`${path}: not a packfile`);
 
     const slotCount = u32(data, 0x10);
@@ -177,7 +184,7 @@ export async function parsePackfile(data: Uint8Array,
             compressedSize: decoded.compressedSize,
             storagePaddingZero: decoded.storagePaddingZero,
             data: decoded.data,
-            ...parseSlot(decoded.data, slotIndex, path),
+            ...parseSlot(decoded.data, slotIndex, alignment, path),
         });
     }
 
@@ -187,7 +194,7 @@ export async function parsePackfile(data: Uint8Array,
         compressedSlotStride,
         storedSlotSize,
         compressed,
-        reservedZero: allZero(data, 8, 0x10)
+        reservedZero: allZero(data, magic.length, 0x10)
             && allZero(data, 0x1c, PACKFILE_HEADER_SIZE),
         slots,
     };

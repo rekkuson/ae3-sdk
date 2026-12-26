@@ -13,7 +13,8 @@ US disc (`SCUS_975.01`).
 | effect definitions (`*.eff.sz`) | 178 | 4598 XML documents |
 
 `ae3 extract` writes the original file and puts its members in `<file>.d/`, with
-a `MEMBERS.tsv` table.
+a `MEMBERS.tsv` table. In `@ae3/extract`, `readNestedAssets` returns the same
+members.
 
 ## 1. `packfile` and `monkeybook`
 

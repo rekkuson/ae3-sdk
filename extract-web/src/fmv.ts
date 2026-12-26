@@ -14,6 +14,7 @@ const UINT16_MAX = 0xffff;
 const UINT32_MAX = 0xffffffff;
 const GROUP_TAG = "GroupOfDataInfo";
 const VIDEO_TAG = "Mpeg2Video";
+const MOTION_TAG = "motstream";
 const ENCODER = new TextEncoder();
 const ASCII = new TextDecoder("ascii");
 const GROUP_TAG_BYTES = fixedTag(GROUP_TAG);
@@ -105,6 +106,18 @@ export interface FmvDemux {
     wav: Uint8Array;
     groups: readonly FmvGroup[];
     videoInfo: FmvVideoInfo;
+}
+
+export interface CutsceneAsset {
+    name: string;
+    stream: VfiEntry;
+    subtitleBin: VfiEntry | null;
+    subtitleSbt: VfiEntry | null;
+}
+
+export interface CutsceneDemux {
+    header: FmvHeader;
+    wav: Uint8Array;
 }
 
 export interface SubtitleCue {
@@ -400,7 +413,9 @@ function audioPreloads(bytes: Uint8Array, header: FmvHeader, start: ContainerSta
     return ranges;
 }
 
-function inspectContainer(bytes: Uint8Array, source: string): ContainerLayout {
+function inspectContainer(bytes: Uint8Array, source: string,
+                          payloadTag = VIDEO_TAG): ContainerLayout {
+    const payloadTagBytes = fixedTag(payloadTag);
     const header = parseFmvHeader(bytes, source);
     const start = locateContainerStart(bytes, header, source);
     const preloads = audioPreloads(bytes, header, start, source);
@@ -440,7 +455,8 @@ function inspectContainer(bytes: Uint8Array, source: string): ContainerLayout {
         offset = groupChunk.next;
 
         for (let chunkIndex = 0; chunkIndex < group.videoChunks; chunkIndex++) {
-            const chunk = readChunk(bytes, offset, VIDEO_TAG, VIDEO_TAG_BYTES, source);
+            const chunk = readChunk(
+                bytes, offset, payloadTag, payloadTagBytes, source);
             if (chunk.index < fieldOffset || chunk.index >= groupEnd)
                 fail(source, offset + 0x10,
                      `video index ${chunk.index} is outside group fields `
@@ -919,6 +935,27 @@ export function demuxFmv(bytes: Uint8Array, source = "FMV"): FmvDemux {
         groups: layout.groups,
         videoInfo: parseMpeg2VideoInfo(video, `${source} video`),
     };
+}
+
+/** Real-time cutscene streams: audio and subtitles, but no video. */
+export function locateCutscenes(vfi: Vfi): CutsceneAsset[] {
+    const entries = new Map(vfi.entries.map(entry => [entry.path.toLowerCase(), entry]));
+    return vfi.entries.filter(entry => /(?:^|\/)demo\/[^/]+\.str$/i.test(entry.path))
+        .map(stream => {
+            const stem = stream.path.slice(0, -4).toLowerCase();
+            return {
+                name: stream.name.slice(0, -4),
+                stream,
+                subtitleBin: entries.get(`${stem}.bin`) ?? null,
+                subtitleSbt: entries.get(`${stem}.sbt`) ?? null,
+            };
+        });
+}
+
+/** Decode a cutscene's audio. Its motion chunks are validated but not returned. */
+export function demuxCutscene(bytes: Uint8Array, source = "cutscene"): CutsceneDemux {
+    const { header, audio } = inspectContainer(bytes, source, MOTION_TAG);
+    return { header, wav: decodeAudio(bytes, audio, header, source) };
 }
 
 function parseSubtitleTimings(bytes: Uint8Array, source: string):

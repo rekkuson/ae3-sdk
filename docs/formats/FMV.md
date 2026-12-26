@@ -522,7 +522,8 @@ The 23 real-time cutscenes in `debug/us/demo/` use the same container. In place 
 game's own renderer. The header, group and audio layouts are unchanged, and the same
 checks pass on all 23.
 
-`ae3 strextract` writes a `.wav` for each, plus an `.srt` from the `.bin`/`.sbt` pair of
+`ae3 strextract` (and `demuxCutscene` in `@ae3/extract`) decodes the audio of each. The
+command writes a `.wav`, plus an `.srt` from the `.bin`/`.sbt` pair of
 the same name. The motion data is not decoded. Names end in `_b` or `_g` for the Kei or
 Yumi version, or `_c` for both. The models and textures are in the matching `.rdi`
 (CONTAINERS.md §2).

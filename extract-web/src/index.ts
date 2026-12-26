@@ -6,7 +6,7 @@
  * uploads nothing.
  *
  * Entry point for apps: openDisc(new BlobSource(file)).
- * Format specs: ../docs/formats/{DATA_BIN,EXTRACTION,FMV}.md.
+ * Format specs: ../docs/formats/{DATA_BIN,CONTAINERS,EXTRACTION,FMV}.md.
  * Oracles: tools/ae3tools/{vfiparse,vfiextract,exdb,strextract,sbt2srt}.py;
  * private differs keep the browser implementation byte-identical on the real
  * corpus. */
@@ -25,6 +25,8 @@ export {
     PACKFILE_HEADER_SIZE, PACKFILE_MEMBER_HEADER_SIZE,
     type Packfile, type PackfileSlot, type PackfileMember,
 } from "./packfile.ts";
+export { locateNestedContainers, readNestedAssets,
+         type NestedAsset } from "./containers.ts";
 export { parseTextTable, TEXT_TABLE_MAGIC } from "./text-table.ts";
 export { locateShopGalleries, readShopGallery, gallerySlots,
          type GalleryCategory, type GallerySlot,
@@ -46,8 +48,9 @@ export { openDisc, locateBgmAssets, loadBgmDesc, readPckMember, sniff,
          type Ae3Disc, type BgmAssetSet } from "./manifest.ts";
 export { locateFmvAssets, parseFmvHeader, parseMpeg2VideoInfo,
          indexMpeg2SeekPoints, inspectFmvPrefix, inspectFmvAsset, demuxFmv,
+         locateCutscenes, demuxCutscene,
          parseFmvSubtitles, subtitlesToSrt, subtitlesToVtt,
          type FmvAsset, type FmvHeader, type FmvVideoInfo, type FmvGroup,
-         type FmvDemux, type Mpeg2SeekPoint, type Mpeg2SeekIndex,
+         type FmvDemux, type CutsceneAsset, type CutsceneDemux, type Mpeg2SeekPoint, type Mpeg2SeekIndex,
          type SubtitleCue } from "./fmv.ts";
 export { OpfsCache } from "./opfs.ts";
