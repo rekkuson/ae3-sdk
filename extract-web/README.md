@@ -152,6 +152,22 @@ Lower-level pieces (`Iso9660`, `Vfi`, `inflateSz`, `unpackPck`, `inspectTim2`,
 is a direct port of its Python oracle in `tools/ae3tools/`, and
 `docs/formats/` is the spec for both.
 
+## Shop gallery
+
+The shop's gallery pictures are in their own packfile, outside the TIM2 scan.
+Each result includes the in-game title and caption:
+
+```ts
+for (const archive of locateShopGalleries(disc.vfi)) {
+  for (const picture of await readShopGallery(disc.vfi, archive)) {
+    // picture.item, .category, .page, .title, .caption
+    const image = decodeTim2(picture.bytes);
+  }
+}
+```
+
+See `../docs/formats/SHOP_GALLERY.md` for the format.
+
 ## Bounded file CLI
 
 `bin/ae3-extract.mjs` exposes the same ISO/VFI parsers to local tooling without

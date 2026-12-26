@@ -25,6 +25,10 @@ export {
     PACKFILE_HEADER_SIZE, PACKFILE_MEMBER_HEADER_SIZE,
     type Packfile, type PackfileSlot, type PackfileMember,
 } from "./packfile.ts";
+export { parseTextTable, TEXT_TABLE_MAGIC } from "./text-table.ts";
+export { locateShopGalleries, readShopGallery, gallerySlots,
+         type GalleryCategory, type GallerySlot,
+         type GalleryPicture } from "./gallery.ts";
 export { locateImageContainers, scanImageTextures, readImageTexture,
          type ImageTexture, type ImageScanIssue, type ImageScanResult,
          type ImageScanOptions, type ImageRole, type ImageRoleEvidence } from "./images.ts";

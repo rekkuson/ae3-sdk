@@ -22,6 +22,7 @@ ae3 --help
 | `ae3 i3c FILES --out DIR` | collision → OBJ + BVH stats |
 | `ae3 render MODEL.i3d OUT.png` | software turntable render |
 | `ae3 tm2 FILES -o DIR` | TIM2 textures → PNG |
+| `ae3 gallery --data DATA.BIN --out DIR` | shop gallery pictures → PNG + titles |
 | `ae3 strextract --data DATA.BIN` | demux FMVs (`.m2v` + `.wav`) |
 | `ae3 sbt2srt --data DATA.BIN` | FMV subtitles → `.srt` |
 | `ae3 fmv2mp4 DIR [OUT]` | `.m2v`+`.wav` pairs → playable `.mp4` (ffmpeg) |

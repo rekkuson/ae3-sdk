@@ -108,6 +108,7 @@ The current command set covers:
 |---|---|
 | DATA.BIN and design tables | `vfiparse`, `extract`, `databin-scan`, `exdb`, `songvol` |
 | Models, animation, collision, and textures | `i3d`, `i3c`, `i3dmesh`, `gltf`, `i3manim`, `render`, `tm2` |
+| Shop gallery pictures and titles | `gallery` |
 | Audio | `exst`, `se` |
 | Movies and subtitles | `strextract`, `sbt2srt`, `fmv2mp4` |
 
@@ -126,6 +127,7 @@ implementations:
 - EXST streamed audio
 - I3D models, animation, and collision
 - FMV video, audio, subtitles, and display metadata
+- shop gallery pictures, item table, and text tables
 
 These documents describe the fields the code relies on and identify boundaries
 where metadata is intentionally left uninterpreted.

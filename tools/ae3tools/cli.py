@@ -22,6 +22,7 @@ COMMANDS = {
     "i3manim":      ("i3manim",      "I3D_I3M animation evaluator + bone name table"),
     "render":       ("i3drender",    "software-render a model/animation turntable (needs Pillow)"),
     "tm2":          ("tm2",          "TIM2 textures -> PNG (needs Pillow)"),
+    "gallery":      ("gallery",      "shop gallery pictures -> PNG + titles (needs Pillow)"),
     "exst":         ("exst",         "EXST .x streamed ADPCM: inspect / census / decode to WAV"),
     "se":           ("se",           "SE sound-effect banks: inspect / census / cues / decode to WAV"),
     "strextract":   ("strextract",   "demux FMV .str streams from DATA.BIN (.m2v + .wav)"),
