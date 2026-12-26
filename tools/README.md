@@ -26,7 +26,7 @@ ae3 --help
 | `ae3 font FILES -o DIR` | bitmap font pages → PNG |
 | `ae3 text --data DATA.BIN --out DIR` | every text table → TSV |
 | `ae3 gallery --data DATA.BIN --out DIR` | shop gallery pictures → PNG + titles |
-| `ae3 strextract --data DATA.BIN` | demux FMVs (`.m2v` + `.wav`) |
+| `ae3 strextract --data DATA.BIN` | demux FMVs (`.m2v` + `.wav`) and cutscene audio (`.wav` + `.srt`) |
 | `ae3 sbt2srt --data DATA.BIN` | FMV subtitles → `.srt` |
 | `ae3 fmv2mp4 DIR [OUT]` | `.m2v`+`.wav` pairs → playable `.mp4` (ffmpeg) |
 

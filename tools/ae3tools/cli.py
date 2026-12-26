@@ -28,7 +28,7 @@ COMMANDS = {
     "text":         ("text",         "menu, monkey, fortune and credits text -> TSV"),
     "exst":         ("exst",         "EXST .x streamed ADPCM: inspect / census / decode to WAV"),
     "se":           ("se",           "SE sound-effect banks: inspect / census / cues / decode to WAV"),
-    "strextract":   ("strextract",   "demux FMV .str streams from DATA.BIN (.m2v + .wav)"),
+    "strextract":   ("strextract",   "demux FMV and cutscene .str streams (.m2v + .wav)"),
     "sbt2srt":      ("sbt2srt",      "FMV subtitles (.sbt) -> .srt"),
     "fmv2mp4":      ("fmv2mp4",      "extracted .m2v+.wav pairs -> playable .mp4 (needs ffmpeg)"),
 }

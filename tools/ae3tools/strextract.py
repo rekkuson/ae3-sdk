@@ -1,9 +1,16 @@
 #!/usr/bin/env python3
-"""Extract FMVs from Ape Escape 3's `.str` movie container (debug/us/movie/*.str).
+"""Extract FMVs and cutscene audio from Ape Escape 3's `.str` container.
 
   DATA.BIN  ──VFI──>  debug/us/movie/*.str      "str\\0" container, 22 movies
                         ├─ MPEG-2 elementary video  (chunked, tag "Mpeg2Video")
                         └─ PS-ADPCM audio           (untagged, in the chunk gaps)
+
+  DATA.BIN  ──VFI──>  debug/us/demo/*.str       the same container, 23 real-time cutscenes
+                        ├─ motion data for the game's own renderer (tag "motstream")
+                        └─ PS-ADPCM audio
+
+A cutscene has no video, so it yields a .wav, plus an .srt when it has subtitles. Its
+motion chunks are skipped; `ae3 extract` gets its models and textures from the .rdi.
 
 The `.str` files are NOT MPEG program streams -- there is no 0x000001BA pack header and no
 PES layer anywhere in them. Video is a *raw MPEG-2 elementary stream* sliced into tagged
@@ -17,7 +24,7 @@ LAYOUT
          then, repeating: GroupOfDataInfo chunk, its Mpeg2Video chunks, an audio gap
 
 CHUNK (uniform for every tag)
-  +0x00  char[16]  tag, NUL-padded ("Mpeg2Video", "GroupOfDataInfo")
+  +0x00  char[16]  tag, NUL-padded ("Mpeg2Video", "motstream", "GroupOfDataInfo")
   +0x10  u32       index   -- video: field index of the chunk's first frame
   +0x14  u32       payload size in bytes
   +0x18  u32[2]    zero
@@ -65,7 +72,9 @@ except ImportError:
     from sbt2srt import convert_bytes
 
 SECTOR = 2048
-TAGS = (b"Mpeg2Video", b"GroupOfDataInfo")
+TAGS = (b"Mpeg2Video", b"motstream", b"GroupOfDataInfo")
+MOVIE_DIR = "debug/us/movie/"
+CUTSCENE_DIR = "debug/us/demo/"
 
 # PS/PS2 SPU ADPCM predictor coefficients, scaled by 1/64.
 ADPCM_COEF = ((0, 0), (60, 0), (115, -52), (98, -55), (122, -60))
@@ -184,8 +193,12 @@ def _chunk(d, off, expected_tag):
     return d[payload:payload + size], padded_end
 
 
-def demux(d: bytes):
-    """Walk and fully validate the chunk table. Returns (hdr, video, audio, groups)."""
+def demux(d: bytes, tag: bytes = b"Mpeg2Video"):
+    """Walk and fully validate the chunk table. Returns (hdr, video, audio, groups).
+
+    `tag` is the chunk type that accompanies the audio: b"motstream" for a cutscene, whose
+    "video" is then the concatenated motion data.
+    """
     h = Hdr(d)
     video_parts = []
     audio_parts = [d[SECTOR:SECTOR + h.preload]]
@@ -204,7 +217,7 @@ def demux(d: bytes):
         groups.append(group)
 
         for _ in range(group[1]):
-            payload, off = _chunk(d, off, b"Mpeg2Video")
+            payload, off = _chunk(d, off, tag)
             video_parts.append(payload)
             video_chunks += 1
 
@@ -263,21 +276,25 @@ def _read_exact(stream, offset, size, label):
     return data
 
 
-def _subtitle_key(movie_name):
-    match = re.fullmatch(r"new_(scene\d\d)", movie_name)
-    return match.group(1) if match else None
+def _subtitle_stem(path):
+    """VFI path, without extension, of the .bin/.sbt pair that a .str may have."""
+    if path.startswith(CUTSCENE_DIR):
+        return path[:-4]
+    match = re.fullmatch(r"new_(scene\d\d)", os.path.basename(path)[:-4])
+    return MOVIE_DIR + match.group(1) if match else None
 
 
-def _write_subtitle(movie_name, entries, stream, outdir):
-    key = _subtitle_key(movie_name)
-    if key is None:
+def _write_subtitle(movie_path, entries, stream, outdir):
+    stem = _subtitle_stem(movie_path)
+    if stem is None:
         return None
-    paths = [f"debug/us/movie/{key}{extension}" for extension in (".bin", ".sbt")]
+    key = os.path.basename(stem)
+    paths = [stem + extension for extension in (".bin", ".sbt")]
     present = [path in entries for path in paths]
     if not any(present):
         return None
     if not all(present):
-        raise ValueError(f"{movie_name}: incomplete subtitle pair for {key}")
+        raise ValueError(f"{movie_path}: incomplete subtitle pair for {key}")
     bin_data = _read_exact(stream, *entries[paths[0]], paths[0])
     sbt_data = _read_exact(stream, *entries[paths[1]], paths[1])
     rendered, _times, _total = convert_bytes(bin_data, sbt_data)
@@ -289,16 +306,17 @@ def _write_subtitle(movie_name, entries, stream, outdir):
     return path
 
 
-def extract(name, blob, outdir, mkv=False, subtitle=None, quiet=False):
+def extract(name, blob, outdir, mkv=False, subtitle=None, quiet=False, cutscene=False):
     try:
-        h, video, audio, _groups = demux(blob)
+        h, video, audio, _groups = demux(blob, b"motstream" if cutscene else b"Mpeg2Video")
     except ValueError as error:
         raise ValueError(f"{name}: {error}") from error
 
     os.makedirs(outdir, exist_ok=True)
     m2v = os.path.join(outdir, name + ".m2v")
-    with open(m2v, "wb") as stream:
-        stream.write(video)
+    if not cutscene:
+        with open(m2v, "wb") as stream:
+            stream.write(video)
 
     # Deinterleave -> per-channel ADPCM -> PCM. State is per channel, so decode each
     # channel's blocks as one continuous stream.
@@ -325,10 +343,10 @@ def extract(name, blob, outdir, mkv=False, subtitle=None, quiet=False):
     audio_seconds = len(pcm[0]) / 2 / h.rate
     if not quiet:
         print(f"  {name}: {h.fields} fields / {h.fps:.2f}fps = {h.duration:.2f}s | "
-              f"video {len(video):,}B | audio {len(audio):,}B -> "
+              f"{'motion' if cutscene else 'video'} {len(video):,}B | audio {len(audio):,}B -> "
               f"{audio_seconds:.2f}s {h.rate}Hz x{channels}")
 
-    if not mkv:
+    if not mkv or cutscene:
         return
 
     aspect_width, aspect_height = _display_aspect(m2v)
@@ -364,7 +382,7 @@ def main():
                     help="path to DATA.BIN (on the game disc)")
     ap.add_argument("--manifest", default="extracted/databin/MANIFEST.tsv")
     ap.add_argument("--out", default="extracted/fmv")
-    ap.add_argument("--glob", help="substring match on the movie name")
+    ap.add_argument("--glob", help="substring match on the movie or cutscene name")
     ap.add_argument("--all", action="store_true")
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--mkv", action="store_true",
@@ -380,25 +398,30 @@ def main():
                 continue
             path = parts[0]
             entries[path] = (int(parts[2]), int(parts[3]))
-            if path.startswith("debug/us/movie/") and path.endswith(".str"):
-                movies.append((os.path.basename(path)[:-4], *entries[path]))
+            if path.startswith((MOVIE_DIR, CUTSCENE_DIR)) and path.endswith(".str"):
+                movies.append((path, *entries[path]))
 
     if a.list:
-        for n, off, sz in movies:
-            print(f"  {n:22} @{off:>11,}  {sz:>12,} B")
-        print(f"  {len(movies)} movies, {sum(s for _,_,s in movies):,} B total")
+        for path, off, sz in movies:
+            n = os.path.basename(path)[:-4]
+            kind = "cutscene" if path.startswith(CUTSCENE_DIR) else "movie"
+            print(f"  {n:22} {kind:8} @{off:>13,}  {sz:>12,} B")
+        print(f"  {len(movies)} streams, {sum(s for _,_,s in movies):,} B total")
         return
 
-    todo = movies if a.all else [m for m in movies if a.glob and a.glob in m[0]]
+    todo = movies if a.all else [m for m in movies if a.glob and a.glob in os.path.basename(m[0])]
     if not todo:
         print("nothing selected (use --all, --glob, or --list)", file=sys.stderr)
         sys.exit(1)
 
     with open(a.data, "rb") as stream:
-        for name, offset, size in todo:
-            blob = _read_exact(stream, offset, size, name + ".str")
-            subtitle = _write_subtitle(name, entries, stream, a.out) if a.mkv else None
-            extract(name, blob, a.out, mkv=a.mkv, subtitle=subtitle)
+        for path, offset, size in todo:
+            cutscene = path.startswith(CUTSCENE_DIR)
+            blob = _read_exact(stream, offset, size, path)
+            subtitle = (_write_subtitle(path, entries, stream, a.out)
+                        if a.mkv or cutscene else None)
+            extract(os.path.basename(path)[:-4], blob, a.out, mkv=a.mkv,
+                    subtitle=subtitle, cutscene=cutscene)
 
 
 if __name__ == "__main__":
