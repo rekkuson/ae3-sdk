@@ -255,7 +255,7 @@ The `ae3tools` package provides the CLI:
 | command | does |
 |---|---|
 | `ae3 vfiparse` | parse header + entries + folder paths + self-checks |
-| `ae3 extract` | extract members; `--manifest` / `--glob` / `--all` / `--raw`; auto deflate + pck |
+| `ae3 extract` | extract members; `--manifest` / `--glob` / `--all` / `--raw`; auto deflate + pck + CONTAINERS.md |
 
 ```bash
 ae3 vfiparse                                              # header + proofs + tree

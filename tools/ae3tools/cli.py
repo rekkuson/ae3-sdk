@@ -11,7 +11,7 @@ import sys
 # sub -> (module, one-line help)
 COMMANDS = {
     "vfiparse":     ("vfiparse",     "inspect a DATA.BIN VFI archive: header + entry table"),
-    "extract":      ("vfiextract",   "extract assets from DATA.BIN (VFI -> .sz/.pck expansion)"),
+    "extract":      ("vfiextract",   "extract assets from DATA.BIN (VFI -> .sz/.pck/container expansion)"),
     "databin-scan": ("databin_scan", "scan a raw DATA.BIN for embedded ELFs"),
     "exdb":         ("exdb",         "dump the self-describing Exdb design-data tables"),
     "songvol":      ("bgm_songvol",  "per-song BGM volumes from bgm_desc.exdb"),

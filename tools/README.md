@@ -11,7 +11,7 @@ ae3 --help
 | command | does |
 |---|---|
 | `ae3 vfiparse DATA.BIN` | inspect the VFI archive: header + entry table |
-| `ae3 extract --data DATA.BIN [--glob PAT] [--all] [--manifest]` | extract assets (expands `.sz`/`.pck`) |
+| `ae3 extract --data DATA.BIN [--glob PAT] [--all] [--manifest]` | extract assets (expands `.sz`, `.pck` and nested containers) |
 | `ae3 databin-scan DATA.BIN` | scan for embedded ELFs |
 | `ae3 exdb FILES [--schema] [--tsv]` | dump the self-describing Exdb design tables |
 | `ae3 songvol --exdb bgm_desc.exdb.exdb` | authored per-song BGM volumes |

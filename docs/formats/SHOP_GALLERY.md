@@ -16,16 +16,7 @@ The gallery's puzzle boards are separate. They are ordinary TIM2 members of
 
 ## 1. Archive
 
-`packfile` header, then fixed-size slots from `+0x40`:
-
-```
-+0x00  char[8] "packfile"
-+0x10  u32 slot count, u32 expanded slot size, u32 stored slot size (0 = raw)
-```
-
-A compressed slot is an `.sz` stream (DATA_BIN.md §2) with its byte length in
-the first word of the slot's last 16 bytes. The expanded slot holds members of
-`{ char[4] kind, u32 size, u64 0, char[32] name, payload }`, closed by `end\0`.
+A `packfile` (CONTAINERS.md §1) with one TIM2 in each slot.
 
 TIM2 names (`ui_galpic_zako01`) do not identify the item. The `secret` pictures
 are out of order: slot 80 holds `ui_galpic_secret13`, but belongs to `secret_1`.

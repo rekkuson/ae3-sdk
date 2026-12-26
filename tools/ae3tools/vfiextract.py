@@ -7,6 +7,9 @@
          └─ *.pck     PCK container -- every member declares a TYPE and ATTRIBUTES
               ├─ I3D_   3D model / animation / collision
               └─ TIM2   texture    (standard PS2 format, documented)
+    └─ packfile, monkeybook, .rdi, .eft, .eff
+                        other containers (containers.py). The file itself is written
+                        too, because a cutscene also holds keyframes we do not decode.
 
 Each pck member carries an attribute string (see unpack_pck). Alongside the members we
 write a PCK.tsv holding it verbatim -- member names are NOT unique and the attributes are
@@ -33,6 +36,7 @@ import struct
 import sys
 import zlib
 
+from . import containers
 from .vfiparse import SECTOR, Vfi
 
 # NOTE: the I3D_ family needs the FULL 8-byte tag, not the 4-byte prefix. Sniffing only
@@ -41,7 +45,7 @@ from .vfiparse import SECTOR, Vfi
 MAGICS = {
     b"MThd": "midi", b"\x7fELF": "irx", b"SShd": "sndbank", b"EXST": "stream",
     b"VFI\0": "vfi", b"TIM2": "texture", b"PCK\0": "pck",
-    b"ipc\0": "ipc", b"packfile": "packfile",
+    b"ipc\0": "ipc", b"packfile": "packfile", b"monkeybo": "monkeybook",
     b"I3D_BIN\0": "model", b"I3D_I3M\0": "anim", b"I3D_I3C\0": "collision",
     b"I3D_": "i3d_unknown",   # keep last: only reached if the sub-tag is new
 }
@@ -136,6 +140,33 @@ def attrs_of(attrs: str) -> dict:
     return out
 
 
+def write_members(rows, outdir, sidecar):
+    """Write [(group, name, type, attrs, bytes), ...] and a table of what they are.
+
+    Member names are NOT unique and are not meant to be: 8 different collision blobs all
+    called col_ape_mg1_b are told apart only by parent=<bone>, and 579 pairs collide on
+    name AND type with genuinely different bytes. Whatever we name files, the container's
+    own table is the authority -- so write it out as a sidecar and let the index break
+    ties. Nothing is dropped.
+    """
+    os.makedirs(outdir, exist_ok=True)
+    used = set()
+    with open(os.path.join(outdir, sidecar), "w") as g:
+        g.write("index\tfile\tname\ttype\tsize\tmagic\tattrs\n")
+        for i, (group, name, ext, attrs, data) in enumerate(rows):
+            stem = os.path.join(group, safe_member(name))
+            fname = f"{stem}.{ext}"
+            if fname in used:
+                fname = f"{stem}.{i:03d}.{ext}"
+            used.add(fname)
+            path = os.path.join(outdir, fname)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as f:
+                f.write(data)
+            g.write("\t".join(str(x) for x in (i, fname, name, ext, len(data),
+                                               sniff(data[:8]), attrs)) + "\n")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", required=True, metavar="DATA_BIN",
@@ -144,7 +175,7 @@ def main() -> int:
     ap.add_argument("--glob", help="match against the full path, e.g. '*/toyhouse_c/*'")
     ap.add_argument("--all", action="store_true")
     ap.add_argument("--manifest", action="store_true")
-    ap.add_argument("--raw", action="store_true", help="do not expand .sz / .pck")
+    ap.add_argument("--raw", action="store_true", help="do not expand .sz / .pck / other containers")
     args = ap.parse_args()
 
     f = open(args.data, "rb")
@@ -173,7 +204,7 @@ def main() -> int:
         ap.error("pick one of --manifest / --glob / --all")
     print(f"{len(sel)} file(s) selected")
 
-    n_raw = n_sz = n_pck = 0
+    n_raw = n_sz = n_pck = n_other = 0
     for p, e in sel:
         off = e["sector"] * SECTOR
         if off + e["size"] > total:
@@ -198,37 +229,26 @@ def main() -> int:
 
         members = None if args.raw else unpack_pck(blob)
         if members:
-            d = dest[:-4] if dest.endswith(".pck") else dest + ".d"
-            os.makedirs(d, exist_ok=True)
-            # Member names are NOT unique and are not meant to be: 8 different collision
-            # blobs all called col_ape_mg1_b are told apart only by parent=<bone>, and 579
-            # pairs collide on name AND type with genuinely different bytes. Whatever we
-            # name files, the pck's own table is the authority -- so write it out as a
-            # sidecar and let the index break ties. Nothing is dropped.
-            rows = []
-            used = {}
-            for i, (name, attrs, mo, ms) in enumerate(members):
-                ext = type_of(attrs)
-                stem = safe_member(name)
-                fname = f"{stem}.{ext}"
-                if fname in used:
-                    fname = f"{stem}.{i:03d}.{ext}"
-                used[fname] = True
-                with open(os.path.join(d, fname), "wb") as g:
-                    g.write(blob[mo:mo + ms])
-                rows.append((i, fname, name, ext, ms, sniff(blob[mo:mo + 8]), attrs))
-            with open(os.path.join(d, "PCK.tsv"), "w") as g:
-                g.write("index\tfile\tname\ttype\tsize\tmagic\tattrs\n")
-                for r in rows:
-                    g.write("\t".join(str(x) for x in r) + "\n")
+            write_members([("", name, type_of(attrs), attrs, blob[mo:mo + ms])
+                           for name, attrs, mo, ms in members],
+                          dest[:-4] if dest.endswith(".pck") else dest + ".d", "PCK.tsv")
             n_pck += 1
             print(f"  {p} -> {len(members)} members")
         else:
             with open(dest, "wb") as g:
                 g.write(blob)
             n_raw += 1
+            nested = None if args.raw else containers.members(
+                blob, p[:-3] if p.endswith(".sz") else p)
+            if nested:
+                write_members([(group, name, ext, "", data)
+                               for group, name, ext, data in nested],
+                              dest + ".d", "MEMBERS.tsv")
+                n_other += 1
+                print(f"  {p} -> {len(nested)} members")
 
-    print(f"\nwrote {n_raw} plain file(s), inflated {n_sz} .sz, expanded {n_pck} .pck -> {args.out}")
+    print(f"\nwrote {n_raw} plain file(s), inflated {n_sz} .sz, expanded {n_pck} .pck "
+          f"and {n_other} other container(s) -> {args.out}")
     return 0
 
 

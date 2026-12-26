@@ -122,6 +122,7 @@ also importable from Python for custom scripts. More examples are in
 implementations:
 
 - DATA.BIN, VFI, raw deflate, and PCK extraction
+- packfile, monkey book, cutscene, and effect containers
 - BGM banks and sequences
 - embedded sound-effect banks and request bytecode
 - EXST streamed audio
