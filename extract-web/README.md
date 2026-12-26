@@ -154,7 +154,8 @@ is a direct port of its Python oracle in `tools/ae3tools/`, and
 `docs/formats/` is the spec for both.
 
 Cutscene streams have audio and subtitles but no video. `locateCutscenes` finds
-them and `demuxCutscene` returns the decoded WAV.
+them with their caption files, `inspectCutscene` returns the number of audio
+tracks, and `demuxCutscene` decodes one track to WAV.
 
 ## Nested containers
 

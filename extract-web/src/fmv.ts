@@ -136,12 +136,17 @@ export interface FmvDemux {
 export interface CutsceneAsset {
     name: string;
     stream: VfiEntry;
-    subtitleBin: VfiEntry | null;
-    subtitleSbt: VfiEntry | null;
+    /** One pair per caption language; empty when the cutscene has none. */
+    subtitles: readonly FmvSubtitleAsset[];
 }
 
-export interface CutsceneDemux {
+export interface CutsceneInfo {
     header: FmvHeader;
+    /** Five-track streams use the order of FMV_PAL_AUDIO_LANGUAGES. */
+    audioTracks: 1 | 5;
+}
+
+export interface CutsceneDemux extends CutsceneInfo {
     wav: Uint8Array;
 }
 
@@ -476,7 +481,8 @@ function inspectContainer(bytes: Uint8Array, source: string, audioTrack: number,
             unknown: u32(bytes, groupOffset + 8),
         };
         if (group.fields === 0) fail(source, groupOffset, "group has no fields");
-        if (group.videoChunks === 0)
+        /* Audio can outlast a cutscene's motion, as in the PAL s014a_c. */
+        if (group.videoChunks === 0 && payloadTag === VIDEO_TAG)
             fail(source, groupOffset + 4, "group has no video chunks");
         if (u32(bytes, groupOffset + 12) !== 0)
             fail(source, groupOffset + 12, "nonzero group reserved word");
@@ -1010,19 +1016,37 @@ export function locateCutscenes(vfi: Vfi): CutsceneAsset[] {
     return vfi.entries.filter(entry => /(?:^|\/)demo\/[^/]+\.str$/i.test(entry.path))
         .map(stream => {
             const stem = stream.path.slice(0, -4).toLowerCase();
-            return {
-                name: stream.name.slice(0, -4),
-                stream,
-                subtitleBin: entries.get(`${stem}.bin`) ?? null,
-                subtitleSbt: entries.get(`${stem}.sbt`) ?? null,
+            const subtitles: FmvSubtitleAsset[] = [];
+            const add = (path: string, locale: string): void => {
+                const bin = entries.get(`${path}.bin`);
+                const sbt = entries.get(`${path}.sbt`);
+                if (bin && sbt)
+                    subtitles.push({ id: path.slice(path.lastIndexOf("/") + 1),
+                                     ...fmvLanguage(locale), bin, sbt });
             };
+            add(stem, stem.split("/").at(-3) ?? "");
+            for (const locale of FMV_PAL_AUDIO_LANGUAGES) add(`${stem}_${locale}`, locale);
+            return { name: stream.name.slice(0, -4), stream, subtitles };
         });
 }
 
-/** Decode a cutscene's audio. Its motion chunks are validated but not returned. */
-export function demuxCutscene(bytes: Uint8Array, source = "cutscene"): CutsceneDemux {
-    const { header, audio } = inspectContainer(bytes, source, 0, MOTION_TAG);
-    return { header, wav: decodeAudio(bytes, audio, header, source) };
+/** Read a cutscene's header and track count without its whole stream. */
+export async function inspectCutscene(vfi: Vfi, stream: VfiEntry): Promise<CutsceneInfo> {
+    const base = vfi.byteOffset(stream);
+    const source = stream.path;
+    const header = parseFmvHeader(
+        await readFmvAssetRange(vfi, stream, base, 0, SECTOR, source, "header"), source);
+    const size = Math.min(stream.size, firstGroupOffsets(header).fiveTrack + 32);
+    const bytes = await readFmvAssetRange(vfi, stream, base, 0, size, source, "preload");
+    return { header, audioTracks: locateContainerStart(bytes, header, source).audioTracks };
+}
+
+/** Decode one audio track of a cutscene. Its motion chunks are validated but not returned. */
+export function demuxCutscene(bytes: Uint8Array, source = "cutscene",
+                              audioTrack = 0): CutsceneDemux {
+    const { header, audio, audioTracks } =
+        inspectContainer(bytes, source, audioTrack, MOTION_TAG);
+    return { header, audioTracks, wav: decodeAudio(bytes, audio, header, source) };
 }
 
 function parseSubtitleTimings(bytes: Uint8Array, source: string):
@@ -1041,23 +1065,28 @@ function parseSubtitleTimings(bytes: Uint8Array, source: string):
     const starts: number[] = [];
     const ends: number[] = [];
     let previousStart = -1;
+    let previousEnd = 0;
     for (let i = 0; i < count; i++) {
         const offset = 0x10 + i * 0x10;
         const index = u32(bytes, offset);
         const reserved = u32(bytes, offset + 4);
         const start = f32(bytes, offset + 8);
         const end = f32(bytes, offset + 12);
-        if (index !== i) fail(source, offset, `cue ${i} has index ${index}`);
+        const untitled = index === UINT32_MAX;      /* timed, but has no string */
+        if (!untitled && index !== starts.length)
+            fail(source, offset, `cue ${i} has index ${index}`);
         if (reserved !== 0) fail(source, offset + 4, "nonzero cue reserved word");
         if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0
                 || start > end || end > total || start < previousStart)
             fail(source, offset + 8, `cue ${i} has invalid range ${start}..${end}`);
+        if (i === 0 && first !== start) fail(source, 8, "first timestamp mismatch");
+        previousStart = start;
+        previousEnd = end;
+        if (untitled) continue;
         starts.push(start);
         ends.push(end);
-        previousStart = start;
     }
-    if (count > 0 && first !== starts[0]) fail(source, 8, "first timestamp mismatch");
-    if (count > 0 && total !== ends[count - 1]) fail(source, 12, "total duration mismatch");
+    if (count > 0 && total !== previousEnd) fail(source, 12, "total duration mismatch");
     return { starts, ends, total };
 }
 

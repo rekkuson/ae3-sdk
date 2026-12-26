@@ -5,11 +5,11 @@ import assert from "node:assert/strict";
 import { deflateSync } from "node:zlib";
 import test from "node:test";
 import {
-    BytesSource, Vfi, demuxCutscene, demuxFmv, locateCutscenes,
-    locateNestedContainers, readImageTexture, readNestedAssets,
+    BytesSource, Vfi, demuxCutscene, demuxFmv, inspectCutscene, locateCutscenes,
+    locateNestedContainers, parseFmvSubtitles, readImageTexture, readNestedAssets,
     scanImageTextures, sniff,
 } from "../src/index.ts";
-import { buildFmv, buildSz, buildVfi } from "./fixtures.mjs";
+import { buildFmv, buildFmvSubtitles, buildSz, buildVfi } from "./fixtures.mjs";
 
 const enc = new TextEncoder();
 const join = (...parts) => Uint8Array.from(parts.flatMap(part =>
@@ -128,13 +128,18 @@ test("images: a compressed direct TIM2 is scanned and re-read", async () => {
     assert.deepEqual(await readImageTexture(vfi, textures[0]), tim2);
 });
 
-test("cutscene stream: motion chunks replace video and audio is unchanged", async () => {
-    const movie = buildFmv().bytes;
-    const stream = movie.slice();
+/** Turn a synthetic movie into a cutscene, in place. */
+function toCutscene(stream) {
     const tag = enc.encode("Mpeg2Video");
     for (let i = 0; i + 16 <= stream.length; i += 16)
         if (tag.every((byte, j) => stream[i + j] === byte))
             stream.set(field("motstream", 16), i);
+    return stream;
+}
+
+test("cutscene stream: motion chunks replace video and audio is unchanged", async () => {
+    const movie = buildFmv().bytes;
+    const stream = toCutscene(movie.slice());
     assert.deepEqual(demuxCutscene(stream).wav, demuxFmv(movie).wav);
     assert.throws(() => demuxCutscene(movie), /expected motstream/);
 
@@ -145,5 +150,50 @@ test("cutscene stream: motion chunks replace video and audio is unchanged", asyn
     const [scene, ...others] = locateCutscenes(vfi);
     assert.equal(others.length, 0);
     assert.equal(scene.name, "s1");
-    assert.equal(scene.subtitleSbt.path, "demo/s1.sbt");
+    assert.deepEqual(scene.subtitles.map(pair => pair.sbt.path), ["demo/s1.sbt"]);
+    assert.equal((await inspectCutscene(vfi, scene.stream)).audioTracks, 1);
+});
+
+test("cutscene stream: PAL has five audio tracks and a caption pair for each", async () => {
+    const movie = buildFmv({ lanes: 5 }).bytes;
+    const stream = toCutscene(movie.slice());
+    const vfi = await openFiles({
+        "debug/uk/demo/s1.str": stream,
+        "debug/uk/demo/s1_de.bin": join("b"), "debug/uk/demo/s1_de.sbt": join("s"),
+        "debug/uk/demo/s1_uk.bin": join("b"), "debug/uk/demo/s1_uk.sbt": join("s"),
+    });
+    const [scene] = locateCutscenes(vfi);
+    assert.deepEqual(scene.subtitles.map(pair => [pair.id, pair.label]),
+                     [["s1_uk", "English (UK)"], ["s1_de", "German"]]);
+    assert.equal((await inspectCutscene(vfi, scene.stream)).audioTracks, 5);
+    for (const track of [0, 4])
+        assert.deepEqual(demuxCutscene(stream, "s1", track).wav,
+                         demuxFmv(movie, "s1", track).wav);
+    assert.throws(() => demuxCutscene(stream, "s1", 5), /outside 0..4/);
+});
+
+test("cutscene stream: the last group can have audio without motion", () => {
+    const { bytes } = buildFmv();
+    const withChunk = toCutscene(bytes.slice());
+    const last = Buffer.from(bytes).lastIndexOf("GroupOfDataInfo");
+    bytes.set([0, 0, 0, 0], last + 0x24);          /* no chunks in the group ... */
+    bytes.fill(0, last + 0x30);                    /* ... so nothing follows it */
+    assert.throws(() => demuxFmv(bytes), /group has no video chunks/);
+    assert.deepEqual(demuxCutscene(toCutscene(bytes.slice())).wav, demuxCutscene(withChunk).wav);
+});
+
+test("cutscene subtitles: a timed cue without a string is left out", () => {
+    const { bin, sbt } = buildFmvSubtitles();
+    const cues = parseFmvSubtitles(bin, sbt);
+    const extra = new Uint8Array(sbt.length + 16);
+    extra.set(sbt.subarray(0, 0x20));
+    extra.set(sbt.subarray(0x20), 0x30);
+    const view = new DataView(extra.buffer);
+    view.setUint32(4, 3, true);
+    view.setUint32(0x20, 0xffffffff, true);
+    view.setFloat32(0x28, 1, true);
+    view.setFloat32(0x2c, 1.25, true);
+    assert.deepEqual(parseFmvSubtitles(bin, extra), cues);
+    view.setUint32(0x20, 7, true);
+    assert.throws(() => parseFmvSubtitles(bin, extra), /cue 1 has index 7/);
 });

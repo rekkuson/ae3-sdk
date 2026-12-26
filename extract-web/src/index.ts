@@ -61,11 +61,11 @@ export { openDisc, locateBgmAssets, loadBgmDesc, readPckMember, sniff,
          type Ae3Disc, type BgmAssetSet } from "./manifest.ts";
 export { locateFmvAssets, parseFmvHeader, parseMpeg2VideoInfo,
          indexMpeg2SeekPoints, inspectFmvPrefix, inspectFmvAsset, inspectFmv, demuxFmv,
-         locateCutscenes, demuxCutscene,
+         locateCutscenes, inspectCutscene, demuxCutscene,
          parseFmvSubtitles, subtitlesToSrt, subtitlesToVtt,
          fmvLanguage, FMV_PAL_AUDIO_LANGUAGES,
          type FmvAsset, type FmvSubtitleAsset, type FmvHeader, type FmvVideoInfo, type FmvGroup,
-         type FmvDemux, type CutsceneAsset, type CutsceneDemux,
+         type FmvDemux, type CutsceneAsset, type CutsceneInfo, type CutsceneDemux,
          type Mpeg2SeekPoint, type Mpeg2SeekIndex,
          type SubtitleCue } from "./fmv.ts";
 export {

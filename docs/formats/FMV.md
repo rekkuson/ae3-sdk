@@ -522,6 +522,12 @@ The 23 real-time cutscenes in `debug/us/demo/` use the same container. In place 
 game's own renderer. The header, group and audio layouts are unchanged, and the same
 checks pass on all 23.
 
+PAL stores its 23 cutscenes once, in `debug/uk/demo/`, in the five-lane layout and with
+one caption pair per language (`NAME_uk.bin`, `NAME_de.bin`, ...). Two details appear only
+there. The last group of `s014a_c.str` has audio but no `motstream` chunk. And the `.sbt`
+files `s003a_g_uk` and `s012a_c_fr` each have one cue with index -1: it is timed but has no
+string, and the numbering continues after it.
+
 `ae3 strextract` (and `demuxCutscene` in `@ae3/extract`) decodes the audio of each. The
 command writes a `.wav`, plus an `.srt` from the `.bin`/`.sbt` pair of
 the same name. The motion data is not decoded. Names end in `_b` or `_g` for the Kei or
