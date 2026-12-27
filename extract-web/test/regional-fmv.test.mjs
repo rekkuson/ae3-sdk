@@ -103,6 +103,14 @@ test("fmv fixture: existing one-lane behavior remains stable", () => {
     assert.equal(fmv.wav.length, 44 + 56 * 2 * 2);
 });
 
+test("fmv: a movie labelled 30 fps keeps the container's 29.97 fps", () => {
+    const fmv = demuxFmv(buildFmv({ frameRateCode: 5 }).bytes, "30 fps label");
+    assert.deepEqual(fmv.videoInfo, oneLaneInfo);
+    for (const frameRateCode of [2, 6])
+        assert.throws(() => demuxFmv(buildFmv({ frameRateCode }).bytes, "other rate"),
+                      /unsupported Ape Escape 3 MPEG frame-rate code/);
+});
+
 test("fmv: PAL five-lane prefix, asset inspection, and demux", async () => {
     const fixture = buildFmv({ lanes: 5, frameRateCode: 3 });
     const prefix = firstVideoPrefix(fixture.bytes, 5);

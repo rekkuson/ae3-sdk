@@ -20,13 +20,13 @@ ae3 strextract --all           --out <outdir> --mkv
 
 `ae3 strextract` writes `<name>.m2v` (bit-exact original video), `<name>.wav`
 (decoded audio), and with `--mkv` a lossless MPEG-2/FLAC `.mkv` tagged with the
-proven 7:6 sample aspect. Matching subtitle sidecars are decoded and included as
-SubRip automatically. `ae3 sbt2srt` can decode those sidecars separately (§6);
+proven sample aspect (7:6 NTSC, 4:3 PAL). Matching subtitle sidecars are decoded and included as
+SubRip automatically. A five-lane PAL file yields one `.wav` per language
+(`<name>_uk.wav`, `<name>_de.wav`, ...), and the `.mkv` holds them all. `ae3 sbt2srt` can decode those sidecars separately (§6);
 `ae3 fmv2mp4 --captions` makes playable captioned `.mp4` convenience copies (§5b).
 
-The CLI examples above describe the US one-lane oracle. The browser SDK's
-`extract-web/src/fmv.ts` inspector and demuxer cover both retail layouts
-measured below.
+Both these tools and the browser SDK's `extract-web/src/fmv.ts` cover the two
+layouts measured below.
 
 ### Browser API failure boundary
 
@@ -267,7 +267,9 @@ PAL  SAR = (4/3) / (512/512) = 4/3
 
 The MPEG sequence selects this without a filename or serial check:
 `frame_rate_code=4` is the measured NTSC corpus and uses 7:6;
-`frame_rate_code=3` is the measured PAL corpus and uses 4:3. Other AE3 frame
+`frame_rate_code=3` is the measured PAL corpus and uses 4:3. The Japanese
+demo's `new_scene01` alone says `frame_rate_code=5` (30 fps); its container still counts
+two 59.94 Hz fields per picture, so it is read as code 4. Other AE3 frame
 rates are unsupported because no display-aspect rule has been proven for them.
 
 | region | stored | movies | SAR | resulting DAR |

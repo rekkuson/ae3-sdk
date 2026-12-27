@@ -680,13 +680,15 @@ export function parseMpeg2VideoInfo(video: Uint8Array, source = "MPEG-2"): FmvVi
     } catch (error) {
         fail(source, sequence.offset, (error as Error).message);
     }
-    const frameRate = FRAME_RATES[frameRateCode!];
+    /* One movie on the Japanese demo is labelled 30 fps, but its container spans two
+     * 59.94 Hz fields per frame like the others, so it plays at 29.97. */
+    const frameRate = FRAME_RATES[frameRateCode === 5 ? 4 : frameRateCode!];
     if (!width! || !height! || frameRate === undefined)
         fail(source, sequence.offset, "invalid sequence dimensions or frame rate");
     if (aspectRatioCode! !== 1)
         fail(source, sequence.offset,
              `unsupported MPEG aspect-ratio code ${aspectRatioCode!}`);
-    if (frameRateCode! !== 3 && frameRateCode! !== 4)
+    if (frameRateCode! < 3 || frameRateCode! > 5)
         fail(source, sequence.offset,
              `unsupported Ape Escape 3 MPEG frame-rate code ${frameRateCode!}`);
 
