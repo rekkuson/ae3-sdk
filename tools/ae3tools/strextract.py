@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Extract FMVs and cutscene audio from Ape Escape 3's `.str` container.
 
-  DATA.BIN  ──VFI──>  debug/us/movie/*.str      "str\\0" container, 22 movies
+  DATA.BIN  ──VFI──>  debug/*/movie/*.str       "str\\0" container, 22 movies
                         ├─ MPEG-2 elementary video  (chunked, tag "Mpeg2Video")
                         └─ PS-ADPCM audio           (untagged, in the chunk gaps)
 
-  DATA.BIN  ──VFI──>  debug/us/demo/*.str       the same container, 23 real-time cutscenes
+  DATA.BIN  ──VFI──>  debug/*/demo/*.str        the same container, 23 real-time cutscenes
                         ├─ motion data for the game's own renderer (tag "motstream")
                         └─ PS-ADPCM audio
 
@@ -41,6 +41,11 @@ preload + (groups-1) * audio_blk exactly, and every byte before each audio paylo
 Channels are interleaved in hdr.interleave (0x400) byte blocks; ADPCM predictor state is
 per-channel and must persist across blocks.
 
+FIVE LANGUAGES. PAL streams with speech hold five audio tracks, in the order of LANGUAGES.
+The preload region then starts with zero padding of two interleave groups per track, and
+every gap holds one audio_blk per track. hdr.audio_total still counts one track. Each track
+is written as NAME_uk.wav, NAME_de.wav and so on, and an .mkv gets all of them.
+
 FIELDS, NOT FRAMES. hdr.fields (251) counts *fields* at hdr.field_rate (5994 = 59.94Hz),
 i.e. 125.5 frames at 29.97 -- it is not a frame count. Two independent checks agree:
 the GroupOfDataInfo counts sum to exactly 251, and the MPEG-2 sequence header says
@@ -73,8 +78,11 @@ except ImportError:
 
 SECTOR = 2048
 TAGS = (b"Mpeg2Video", b"motstream", b"GroupOfDataInfo")
-MOVIE_DIR = "debug/us/movie/"
-CUTSCENE_DIR = "debug/us/demo/"
+STREAM_PATH = re.compile(r"debug/([a-z]+)\d*/(movie|demo)/[^/]+\.str")
+# Audio track order of a five-language stream, and the ISO 639-2 code of each directory.
+LANGUAGES = ("uk", "de", "es", "fr", "it")
+ISO_LANGUAGE = {"us": "eng", "uk": "eng", "jp": "jpn", "kr": "kor",
+                "de": "deu", "es": "spa", "fr": "fra", "it": "ita"}
 
 # PS/PS2 SPU ADPCM predictor coefficients, scaled by 1/64.
 ADPCM_COEF = ((0, 0), (60, 0), (115, -52), (98, -55), (122, -60))
@@ -193,18 +201,32 @@ def _chunk(d, off, expected_tag):
     return d[payload:payload + size], padded_end
 
 
-def demux(d: bytes, tag: bytes = b"Mpeg2Video"):
-    """Walk and fully validate the chunk table. Returns (hdr, video, audio, groups).
+def _first_group(d, h):
+    """Return (offset of the first group, audio track count)."""
+    one = SECTOR + h.preload
+    five = SECTOR + len(LANGUAGES) * (h.preload + 2 * h.interleave * h.channels)
+    for offset, tracks in ((one, 1), (five, len(LANGUAGES))):
+        if d[offset:offset + 16] == b"GroupOfDataInfo\0":
+            return offset, tracks
+    raise ValueError(f"no GroupOfDataInfo at 0x{one:x} or 0x{five:x}")
 
+
+def demux(d: bytes, tag: bytes = b"Mpeg2Video"):
+    """Walk and fully validate the chunk table. Returns (hdr, video, tracks, groups).
+
+    `tracks` holds the ADPCM of each audio track: one, or one per entry of LANGUAGES.
     `tag` is the chunk type that accompanies the audio: b"motstream" for a cutscene, whose
     "video" is then the concatenated motion data.
     """
     h = Hdr(d)
     video_parts = []
-    audio_parts = [d[SECTOR:SECTOR + h.preload]]
+    off, track_count = _first_group(d, h)
+    preload = off - track_count * h.preload
+    audio_parts = [[d[preload + i * h.preload:preload + (i + 1) * h.preload]]
+                   for i in range(track_count)]
+    gap_audio = track_count * h.audio_blk
     groups = []
     video_chunks = 0
-    off = SECTOR + h.preload
 
     for group_index in range(h.groups):
         payload, off = _chunk(d, off, b"GroupOfDataInfo")
@@ -227,14 +249,16 @@ def demux(d: bytes, tag: bytes = b"Mpeg2Video"):
                 raise ValueError(
                     f"group {group_index} has no following group after 0x{off:x}")
             gap_size = next_group - off
-            if gap_size < h.audio_blk:
+            if gap_size < gap_audio:
                 raise ValueError(
                     f"audio gap at 0x{off:x} is {gap_size} bytes, "
-                    f"smaller than {h.audio_blk}")
-            padding_end = next_group - h.audio_blk
+                    f"smaller than {gap_audio}")
+            padding_end = next_group - gap_audio
             if any(d[off:padding_end]):
                 raise ValueError(f"nonzero leading audio-gap padding at 0x{off:x}")
-            audio_parts.append(d[padding_end:next_group])
+            for i, parts in enumerate(audio_parts):
+                start = padding_end + i * h.audio_blk
+                parts.append(d[start:start + h.audio_blk])
             off = next_group
 
     if any(d[off:]):
@@ -248,13 +272,18 @@ def demux(d: bytes, tag: bytes = b"Mpeg2Video"):
     if video_chunks != declared_chunks:
         raise ValueError(f"walked {video_chunks} video chunks, groups declare {declared_chunks}")
 
-    audio = b"".join(audio_parts)
-    if len(audio) != h.audio_total:
-        raise ValueError(f"walked {len(audio)} audio bytes, header declares {h.audio_total}")
-    return h, b"".join(video_parts), audio, groups
+    tracks = [b"".join(parts) for parts in audio_parts]
+    if len(tracks[0]) != h.audio_total:
+        raise ValueError(f"walked {len(tracks[0])} audio bytes, header declares {h.audio_total}")
+    return h, b"".join(video_parts), tracks, groups
 
 
-def _display_aspect(m2v):
+def is_pal(video):
+    """Whether an MPEG-2 stream is 25 fps. The .str header says 59.94 Hz even then."""
+    return video[:4] == b"\0\0\1\xb3" and video[7] & 0x0F == 3
+
+
+def _display_aspect(m2v, sample_aspect):
     result = subprocess.run(
         ["ffprobe", "-v", "error", "-select_streams", "v:0",
          "-show_entries", "stream=width,height", "-of", "csv=p=0", m2v],
@@ -263,8 +292,9 @@ def _display_aspect(m2v):
         width, height = (int(value) for value in result.stdout.strip().split(",")[:2])
     except (TypeError, ValueError) as error:
         raise RuntimeError(f"ffprobe returned invalid dimensions: {result.stdout!r}") from error
-    divisor = math.gcd(width * 7, height * 6)
-    return width * 7 // divisor, height * 6 // divisor
+    across, down = sample_aspect
+    divisor = math.gcd(width * across, height * down)
+    return width * across // divisor, height * down // divisor
 
 
 def _read_exact(stream, offset, size, label):
@@ -276,56 +306,56 @@ def _read_exact(stream, offset, size, label):
     return data
 
 
+def _is_cutscene(path):
+    return STREAM_PATH.fullmatch(path).group(2) == "demo"
+
+
 def _subtitle_stem(path):
-    """VFI path, without extension, of the .bin/.sbt pair that a .str may have."""
-    if path.startswith(CUTSCENE_DIR):
-        return path[:-4]
-    match = re.fullmatch(r"new_(scene\d\d)", os.path.basename(path)[:-4])
-    return MOVIE_DIR + match.group(1) if match else None
+    """VFI path, without extension or language, of a .str's .bin/.sbt pairs."""
+    directory, name = os.path.split(path[:-4])
+    if _is_cutscene(path):
+        return f"{directory}/{name}"
+    match = re.fullmatch(r"new_(scene\d\d)", name)
+    return f"{directory}/{match.group(1)}" if match else None
 
 
-def _write_subtitle(movie_path, entries, stream, outdir):
-    stem = _subtitle_stem(movie_path)
+def _write_subtitles(stream_path, entries, stream, outdir):
+    """Write an .srt per caption language. Returns [(path, ISO 639-2 code)]."""
+    stem = _subtitle_stem(stream_path)
     if stem is None:
-        return None
-    key = os.path.basename(stem)
-    paths = [stem + extension for extension in (".bin", ".sbt")]
-    present = [path in entries for path in paths]
-    if not any(present):
-        return None
-    if not all(present):
-        raise ValueError(f"{movie_path}: incomplete subtitle pair for {key}")
-    bin_data = _read_exact(stream, *entries[paths[0]], paths[0])
-    sbt_data = _read_exact(stream, *entries[paths[1]], paths[1])
-    rendered, _times, _total = convert_bytes(bin_data, sbt_data)
+        return []
+    disc_language = STREAM_PATH.fullmatch(stream_path).group(1)
+    pairs = [(stem, disc_language)] + [(f"{stem}_{code}", code) for code in LANGUAGES]
     subtitle_dir = os.path.join(outdir, "subs")
-    os.makedirs(subtitle_dir, exist_ok=True)
-    path = os.path.join(subtitle_dir, key + ".srt")
-    with open(path, "w", encoding="utf-8", newline="\n") as output:
-        output.write(rendered)
-    return path
+    written = []
+    for base, language in pairs:
+        key = os.path.basename(base)
+        paths = [base + extension for extension in (".bin", ".sbt")]
+        present = [path in entries for path in paths]
+        if not any(present):
+            continue
+        if not all(present):
+            raise ValueError(f"{stream_path}: incomplete subtitle pair for {key}")
+        bin_data = _read_exact(stream, *entries[paths[0]], paths[0])
+        sbt_data = _read_exact(stream, *entries[paths[1]], paths[1])
+        rendered, _times, _total = convert_bytes(bin_data, sbt_data)
+        os.makedirs(subtitle_dir, exist_ok=True)
+        path = os.path.join(subtitle_dir, key + ".srt")
+        with open(path, "w", encoding="utf-8", newline="\n") as output:
+            output.write(rendered)
+        written.append((path, ISO_LANGUAGE.get(language, "und")))
+    return written
 
 
-def extract(name, blob, outdir, mkv=False, subtitle=None, quiet=False, cutscene=False):
-    try:
-        h, video, audio, _groups = demux(blob, b"motstream" if cutscene else b"Mpeg2Video")
-    except ValueError as error:
-        raise ValueError(f"{name}: {error}") from error
-
-    os.makedirs(outdir, exist_ok=True)
-    m2v = os.path.join(outdir, name + ".m2v")
-    if not cutscene:
-        with open(m2v, "wb") as stream:
-            stream.write(video)
-
-    # Deinterleave -> per-channel ADPCM -> PCM. State is per channel, so decode each
-    # channel's blocks as one continuous stream.
+def _decode_track(audio, h):
+    """Interleaved ADPCM -> per-channel PCM. State is per channel, so each channel's
+    blocks are decoded as one continuous stream."""
     channels = h.channels
     block = h.interleave
     channel_group = block * channels
     if len(audio) % channel_group:
         raise ValueError(
-            f"{name}: audio length {len(audio)} is not divisible by "
+            f"audio length {len(audio)} is not divisible by "
             f"{channels} channels x {block}-byte interleave")
     streams = [bytearray(len(audio) // channels) for _ in range(channels)]
     write_offsets = [0] * channels
@@ -335,38 +365,68 @@ def extract(name, blob, outdir, mkv=False, subtitle=None, quiet=False, cutscene=
             write = write_offsets[channel]
             streams[channel][write:write + block] = audio[start:start + block]
             write_offsets[channel] += block
-    pcm = [decode_adpcm(bytes(stream)) for stream in streams]
-    wav_path = os.path.join(outdir, name + ".wav")
-    with open(wav_path, "wb") as stream:
-        stream.write(wav(pcm, h.rate))
+    return [decode_adpcm(bytes(stream)) for stream in streams]
 
+
+def extract(name, blob, outdir, mkv=False, subtitles=(), quiet=False, cutscene=False):
+    try:
+        h, video, tracks, _groups = demux(blob, b"motstream" if cutscene else b"Mpeg2Video")
+    except ValueError as error:
+        raise ValueError(f"{name}: {error}") from error
+
+    os.makedirs(outdir, exist_ok=True)
+    m2v = os.path.join(outdir, name + ".m2v")
+    if not cutscene:
+        with open(m2v, "wb") as stream:
+            stream.write(video)
+
+    wavs = []       # (path, ISO 639-2 code or None)
+    for index, audio in enumerate(tracks):
+        language = LANGUAGES[index] if len(tracks) > 1 else None
+        pcm = _decode_track(audio, h)
+        wav_path = os.path.join(outdir, name + (f"_{language}" if language else "") + ".wav")
+        with open(wav_path, "wb") as stream:
+            stream.write(wav(pcm, h.rate))
+        wavs.append((wav_path, ISO_LANGUAGE.get(language)))
+
+    pal = not cutscene and is_pal(video)
     audio_seconds = len(pcm[0]) / 2 / h.rate
     if not quiet:
-        print(f"  {name}: {h.fields} fields / {h.fps:.2f}fps = {h.duration:.2f}s | "
-              f"{'motion' if cutscene else 'video'} {len(video):,}B | audio {len(audio):,}B -> "
-              f"{audio_seconds:.2f}s {h.rate}Hz x{channels}")
+        languages = f" x{len(tracks)} languages" if len(tracks) > 1 else ""
+        print(f"  {name}: {h.fields} fields / {25 if pal else h.fps:.2f}fps = "
+              f"{h.duration:.2f}s | "
+              f"{'motion' if cutscene else 'video'} {len(video):,}B | "
+              f"audio {len(tracks[0]):,}B -> "
+              f"{audio_seconds:.2f}s {h.rate}Hz x{h.channels}{languages}")
 
     if not mkv or cutscene:
         return
 
-    aspect_width, aspect_height = _display_aspect(m2v)
+    aspect_width, aspect_height = _display_aspect(m2v, (4, 3) if pal else (7, 6))
     output_path = os.path.join(outdir, name + ".mkv")
     command = [
         "ffmpeg", "-y", "-v", "error", "-fflags", "+genpts",
-        "-r", f"{h.field_rate}/200", "-i", m2v, "-i", wav_path,
+        "-r", "25" if pal else f"{h.field_rate}/200", "-i", m2v,
     ]
-    if subtitle:
-        command.extend(["-i", subtitle])
+    for path, _language in [*wavs, *subtitles]:
+        command.extend(["-i", path])
+    command.extend(["-map", "0:v"])
+    for index, (_path, language) in enumerate(wavs):
+        command.extend(["-map", f"{1 + index}:a"])
+        if language:
+            command.extend([f"-metadata:s:a:{index}", f"language={language}"])
     command.extend([
-        "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "flac",
+        "-c:v", "copy", "-c:a", "flac",
         "-aspect", f"{aspect_width}:{aspect_height}",
         "-fps_mode", "passthrough", "-shortest",
     ])
-    if subtitle:
+    for index, (_path, language) in enumerate(subtitles):
         command.extend([
-            "-map", "2:s", "-c:s", "srt",
-            "-metadata:s:s:0", "language=eng", "-disposition:s:0", "default",
+            "-map", f"{1 + len(wavs) + index}:s",
+            f"-metadata:s:s:{index}", f"language={language}",
         ])
+    if subtitles:
+        command.extend(["-c:s", "srt", "-disposition:s:0", "default"])
     command.append(output_path)
     result = subprocess.run(command, capture_output=True, text=True)
     if result.returncode:
@@ -398,13 +458,13 @@ def main():
                 continue
             path = parts[0]
             entries[path] = (int(parts[2]), int(parts[3]))
-            if path.startswith((MOVIE_DIR, CUTSCENE_DIR)) and path.endswith(".str"):
+            if STREAM_PATH.fullmatch(path):
                 movies.append((path, *entries[path]))
 
     if a.list:
         for path, off, sz in movies:
             n = os.path.basename(path)[:-4]
-            kind = "cutscene" if path.startswith(CUTSCENE_DIR) else "movie"
+            kind = "cutscene" if _is_cutscene(path) else "movie"
             print(f"  {n:22} {kind:8} @{off:>13,}  {sz:>12,} B")
         print(f"  {len(movies)} streams, {sum(s for _,_,s in movies):,} B total")
         return
@@ -416,12 +476,12 @@ def main():
 
     with open(a.data, "rb") as stream:
         for path, offset, size in todo:
-            cutscene = path.startswith(CUTSCENE_DIR)
+            cutscene = _is_cutscene(path)
             blob = _read_exact(stream, offset, size, path)
-            subtitle = (_write_subtitle(path, entries, stream, a.out)
-                        if a.mkv or cutscene else None)
+            subtitles = (_write_subtitles(path, entries, stream, a.out)
+                         if a.mkv or cutscene else ())
             extract(os.path.basename(path)[:-4], blob, a.out, mkv=a.mkv,
-                    subtitle=subtitle, cutscene=cutscene)
+                    subtitles=subtitles, cutscene=cutscene)
 
 
 if __name__ == "__main__":

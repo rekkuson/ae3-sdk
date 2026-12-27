@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Decode the FMV subtitles (debug/us/movie/sceneNN.bin + .sbt) into SubRip (.srt).
+"""Decode the FMV subtitles (movie/sceneNN.bin + .sbt) into SubRip (.srt).
 
 Two files per cutscene, joined by index. NOTE the name mismatch: the movies are
 `new_sceneNN.str` but the subtitles are `sceneNN.bin`/`sceneNN.sbt` (no `new_` prefix).
+PAL has a pair per language, such as `sceneNN_de`.
 
   sceneNN.sbt -- TIMINGS
     +0x00  "sbt\\0"
@@ -12,6 +13,7 @@ Two files per cutscene, joined by index. NOTE the name mismatch: the movies are
                                                   unit as SECONDS)
     +0x10  count x { u32 index, u32 0, f32 start_sec, f32 end_sec }
     Exact: 0x10 + count*0x10 == filesize (752 == 16 + 46*16).
+    An index of -1 is a timed cue with no string; the numbering continues after it.
 
   sceneNN.bin -- TEXT. A generic typed-property container, magic 0x72312487.
     +0x00  u32 magic, u32 count, then u32 section offsets: names, index, records, text
@@ -45,11 +47,13 @@ Usage:
 import argparse
 import math
 import os
+import re
 import struct
 import sys
 import tempfile
 
 REC_SIZE = 0x18
+NO_STRING = 0xFFFFFFFF
 
 
 def srt_time(t):
@@ -82,20 +86,24 @@ def parse_sbt(d):
         raise ValueError(f"invalid sbt range {first}..{total}")
 
     out = []
+    first_start = None
     previous_start = -1.0
     for i in range(n):
         idx, zero, start, end = struct.unpack_from("<IIff", d, 0x10 + i * 0x10)
-        if idx != i:
+        if idx not in (len(out), NO_STRING):
             raise ValueError(f"sbt cue {i} has index {idx}")
         if zero != 0:
             raise ValueError(f"sbt cue {i} reserved word is 0x{zero:08x}")
         if (not math.isfinite(start) or not math.isfinite(end) or
                 start < 0 or start > end or end > total or start < previous_start):
             raise ValueError(f"sbt cue {i} has invalid range {start}..{end}")
-        out.append((idx, start, end))
+        if first_start is None:
+            first_start = start
         previous_start = start
-    if out and not math.isclose(first, out[0][1], rel_tol=0, abs_tol=1e-5):
-        raise ValueError(f"sbt first timestamp {first} != cue 0 start {out[0][1]}")
+        if idx != NO_STRING:
+            out.append((idx, start, end))
+    if first_start is not None and not math.isclose(first, first_start, rel_tol=0, abs_tol=1e-5):
+        raise ValueError(f"sbt first timestamp {first} != cue 0 start {first_start}")
     return out, total
 
 
@@ -179,10 +187,11 @@ def main():
     files = {}
     for line in open(a.manifest):
         p = line.rstrip("\n").split("\t")
-        if len(p) >= 4 and p[0].startswith("debug/us/movie/") and p[0].endswith((".bin", ".sbt")):
+        if len(p) >= 4 and re.match(r"debug/\w+/movie/", p[0]) and p[0].endswith((".bin", ".sbt")):
             base, ext = os.path.splitext(os.path.basename(p[0]))
             files.setdefault(base, {})[ext] = (int(p[2]), int(p[3]))
-    pairs = {k: v for k, v in files.items() if ".bin" in v and ".sbt" in v and k != "blank"}
+    pairs = {k: v for k, v in files.items() if ".bin" in v and ".sbt" in v 
+             and not k.startswith("blank")}
 
     if a.list:
         for k, v in sorted(pairs.items()):
